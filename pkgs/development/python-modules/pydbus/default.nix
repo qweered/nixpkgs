@@ -25,7 +25,7 @@ buildPythonPackage rec {
 
   nativeBuildInputs = [ setuptools ];
 
-  propagatedBuildInputs = [ pygobject3 ];
+  propagatedBuildInputs = [ pygobject3.out ];
 
   pythonImportsCheck = [
     "pydbus"
