@@ -244,6 +244,11 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   useNextest = true;
 
+  stripAllList = [
+    "bin"
+    "libexec"
+  ];
+
   remoteServerExecutableName = "zed-remote-server-${channel}-${finalAttrs.version}+${channel}";
   installPhase = ''
     runHook preInstall
