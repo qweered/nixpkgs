@@ -37,7 +37,6 @@ python3Packages.buildPythonApplication (finalAttrs: {
     click
     click-log
     configobj
-    freezegun
     icalendar
     lxml
     pkginfo
