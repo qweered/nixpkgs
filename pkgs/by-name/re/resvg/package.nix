@@ -8,6 +8,11 @@ rustPlatform.buildRustPackage (finalAttrs: {
   pname = "resvg";
   version = "0.47.0";
 
+  outputs = [
+    "out"
+    "dev"
+  ];
+
   src = fetchFromGitHub {
     owner = "RazrFalcon";
     repo = "resvg";
@@ -25,6 +30,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   postInstall = ''
     install -Dm644 -t $out/include crates/c-api/*.h
+    moveToOutput "lib/*.a" "$dev"
   '';
 
   meta = {
