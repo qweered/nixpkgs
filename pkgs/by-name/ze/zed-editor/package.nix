@@ -207,7 +207,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
     ZED_UPDATE_EXPLANATION = "Zed has been installed using Nix. Auto-updates have thus been disabled.";
     # Used by `zed --version`
     RELEASE_VERSION = finalAttrs.version;
-    LK_CUSTOM_WEBRTC = livekit-libwebrtc;
+    LK_CUSTOM_WEBRTC = lib.getDev livekit-libwebrtc;
   }
   // lib.optionalAttrs stdenv.hostPlatform.isDarwin {
     # Link with lld on Darwin. nixpkgs' classic open-source ld64 fails to insert
@@ -227,6 +227,14 @@ rustPlatform.buildRustPackage (finalAttrs: {
         wayland
       ]
     }
+    # livekit-libwebrtc's dev output provides the headers needed during the
+    # build and a lib/ symlink to its runtime output.  Linking through that
+    # symlink puts the large dev output in Zed's RPATH, so replace it with the
+    # real library output before scanning runtime references.
+    patchelf $out/libexec/zed-editor --set-rpath "$(
+      patchelf $out/libexec/zed-editor --print-rpath \
+        | sed 's|${lib.getDev livekit-libwebrtc}|${lib.getLib livekit-libwebrtc}|g'
+    )"
     wrapProgram $out/libexec/zed-editor --suffix PATH : ${lib.makeBinPath [ nodejs ]}
   '';
 
