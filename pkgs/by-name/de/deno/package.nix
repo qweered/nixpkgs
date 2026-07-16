@@ -107,6 +107,12 @@ rustPlatform.buildRustPackage (finalAttrs: {
   # builds simultaneously.
   # A build with tests (+ librusty_v8 tests) is included in `deno.passhtru.tests`
   doCheck = false;
+
+  stripAllList = [
+    "bin"
+    "lib"
+  ];
+
   # check related config is left in the main package so if someone uses
   # `overrideAttrs` to always build with tests, it'll all work.
   preCheck =
