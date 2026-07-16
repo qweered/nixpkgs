@@ -64,6 +64,8 @@ rustPlatform.buildRustPackage (finalAttrs: {
     rm $out/bin/{scx_arena_selftests,vmlinux_docify,xtask}
   '';
 
+  stripAllList = [ "bin" ];
+
   __structuredAttrs = true;
 
   doInstallCheck = true;
