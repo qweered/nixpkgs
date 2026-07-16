@@ -78,6 +78,61 @@ qtModule {
     NIX_CFLAGS_LINK = "-fuse-ld=lld";
   };
 
+  postFixup = ''
+    for library in \
+      PacketProtocol \
+      QmlDebug \
+      QmlDom \
+      QmlFormat \
+      QmlLS \
+      QmlToolingSettings \
+      QmlTypeRegistrar \
+      QuickControlsTestUtils \
+      QuickTestUtils
+    do
+      moveToOutput "lib/libQt6$library.a" "$dev"
+      moveToOutput "lib/libQt6$library.prl" "$dev"
+      moveToOutput "include/Qt$library" "$dev"
+    done
+
+    for module in \
+      PacketProtocolPrivate \
+      QmlDebugPrivate \
+      QmlDomPrivate \
+      QmlFormatPrivate \
+      QmlLSPrivate \
+      QmlToolingSettingsPrivate \
+      QmlTypeRegistrarPrivate \
+      QuickControlsTestUtilsPrivate \
+      QuickTestUtilsPrivate
+    do
+      moveToOutput "lib/cmake/Qt6$module" "$dev"
+    done
+
+    for metatype in \
+      packetprotocol \
+      qmldebug \
+      qmldom \
+      qmlformat \
+      qmlls \
+      qmltoolingsettings \
+      qmltyperegistrar \
+      quickcontrolstestutils \
+      quicktestutils
+    do
+      moveToOutput "metatypes/qt6''${metatype}private_metatypes.json" "$dev"
+    done
+
+    moveToOutput "lib/objects-Release/QmlTypeRegistrarPrivate_resources_1" "$dev"
+    moveToOutput \
+      "lib/qt-6/qml/Qt/test/controls/objects-Release/QuickControlsTestUtilsPrivate_resources_1" \
+      "$dev"
+
+    substituteInPlace \
+      "$dev/lib/cmake/Qt6QmlLSPrivate/Qt6QmlLSQuickPluginTargets-release.cmake" \
+      --replace-fail "\''${_IMPORT_PREFIX}/lib/qt-6" "$out/lib/qt-6"
+  '';
+
   meta.maintainers = with lib.maintainers; [
     nickcao
     outfoxxed
