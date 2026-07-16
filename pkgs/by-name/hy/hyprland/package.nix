@@ -7,7 +7,7 @@
   makeWrapper,
   cmake,
   aquamarine,
-  binutils,
+  binutils-unwrapped,
   cairo,
   epoll-shim,
   glaze,
@@ -202,7 +202,7 @@ customStdenv.mkDerivation (finalAttrs: {
       wrapProgram $out/bin/Hyprland \
         --suffix PATH : ${
           makeBinPath [
-            binutils
+            binutils-unwrapped
             hyprland-qtutils
             pciutils
             pkgconf
