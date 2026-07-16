@@ -118,6 +118,35 @@ let
 
   autoLoginSessionName = "${dmcfg.sessionData.autologinSession}.desktop";
 
+  westonForSddm =
+    (pkgs.weston.override {
+      demoSupport = false;
+      jpegSupport = false;
+      lcmsSupport = false;
+      luaSupport = false;
+      pangoSupport = false;
+      pipewireSupport = false;
+      rdpSupport = false;
+      remotingSupport = false;
+      vncSupport = false;
+      vulkanSupport = false;
+      webpSupport = false;
+      xwaylandSupport = false;
+    }).overrideAttrs
+      (oldAttrs: {
+        mesonFlags = oldAttrs.mesonFlags ++ [
+          (lib.mesonBool "backend-wayland" false)
+          (lib.mesonBool "backend-x11" false)
+          (lib.mesonBool "resize-pool" false)
+          (lib.mesonBool "shell-desktop" false)
+          (lib.mesonBool "shell-ivi" false)
+          (lib.mesonBool "systemd" false)
+          (lib.mesonBool "tests" false)
+          (lib.mesonOption "tools" "")
+          (lib.mesonBool "wcap-decode" false)
+        ];
+      });
+
   compositorCmds = {
     kwin = concatStringsSep " " [
       "${lib.getBin pkgs.kdePackages.kwin}/bin/kwin_wayland"
@@ -143,7 +172,7 @@ let
           };
         };
       in
-      "${getExe pkgs.weston} --shell=kiosk -c ${westonIni}";
+      "${getExe westonForSddm} --shell=kiosk -c ${westonIni}";
   };
 
 in
