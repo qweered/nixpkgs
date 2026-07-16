@@ -255,7 +255,10 @@ stdenv.mkDerivation (finalAttrs: {
 
   enableParallelBuilding = true;
 
-  postInstall = ''moveToOutput bin "$bin" '';
+  postInstall = ''
+    moveToOutput bin "$bin"
+    moveToOutput "lib/*.a" "$dev"
+  '';
 
   passthru.tests = {
     inherit (gst_all_1) gst-plugins-good;
