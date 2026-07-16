@@ -1,6 +1,6 @@
 { callPackage, fetchurl }:
 
-callPackage ./generic.nix {
+(callPackage ./generic.nix {
   version = "3.6.6";
   hash = "sha256-+PW41/c8M/Yz0EVWM4Gt4HTNBMUTU5MayaKVZ+upLIo=";
 
@@ -15,4 +15,26 @@ callPackage ./generic.nix {
       hash = "sha256-20bxGoUHkrOEungN3SamYKNgj95pM8IjbisNRh68Wlw=";
     })
   ];
-}
+}).overrideAttrs
+  (previousAttrs: {
+    outputs = [
+      "out"
+      "bin"
+      "dev"
+      "static"
+    ];
+
+    postInstall = (previousAttrs.postInstall or "") + ''
+      moveToOutput "bin" "$bin"
+      moveToOutput "lib/*.a" "$static"
+
+      for library in everest p256m mbedcrypto mbedx509 mbedtls; do
+        substituteInPlace "$out/lib/cmake/MbedTLS/MbedTLSTargets-release.cmake" \
+          --replace-fail "$out/lib/lib$library.a" "$static/lib/lib$library.a"
+      done
+
+      for pc in mbedcrypto mbedx509 mbedtls; do
+        printf 'Libs.private: -L%s/lib\n' "$static" >> "$out/lib/pkgconfig/$pc.pc"
+      done
+    '';
+  })
