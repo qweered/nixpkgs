@@ -33,6 +33,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   outputs = [
     "out"
+    "lib"
     "dev"
     "devdoc"
   ];
@@ -89,6 +90,8 @@ stdenv.mkDerivation (finalAttrs: {
   ];
 
   mesonFlags = [
+    "--libexecdir=${placeholder "out"}/libexec"
+    "--localedir=${placeholder "out"}/share/locale"
     "-Dsystemd-system-unit-dir=${placeholder "out"}/lib/systemd/system"
     "-Ddemo-agent=${lib.boolToString withDemoAgent}"
     "--sysconfdir=/etc"
