@@ -17,6 +17,11 @@ stdenv.mkDerivation (finalAttrs: {
   pname = "cpptrace";
   version = "1.0.4";
 
+  outputs = [
+    "out"
+    "dev"
+  ];
+
   src = fetchFromGitHub {
     owner = "jeremy-rifkin";
     repo = "cpptrace";
