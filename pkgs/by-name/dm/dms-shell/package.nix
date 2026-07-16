@@ -58,6 +58,17 @@ buildGoModule (
       mkdir -p $out/share/quickshell/dms
       cp -r ${finalAttrs.src}/quickshell/. $out/share/quickshell/dms/
 
+      # The QML uses only the regular Nerd Font TTF and the Material Symbols
+      # TTF. The other variants and the webfont are upstream development assets.
+      chmod -R u+w $out/share/quickshell/dms/assets/fonts
+      find $out/share/quickshell/dms/assets/fonts/nerd-fonts \
+        -name 'FiraCodeNerdFont*.ttf' \
+        ! -name 'FiraCodeNerdFont-Regular.ttf' \
+        -delete
+      find $out/share/quickshell/dms/assets/fonts/material-design-icons \
+        -name '*.woff2' \
+        -delete
+
       install -D ${finalAttrs.src}/assets/dms-open.desktop \
         $out/share/applications/dms-open.desktop
       install -D ${finalAttrs.src}/core/assets/danklogo.svg \
