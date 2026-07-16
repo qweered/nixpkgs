@@ -22,6 +22,11 @@ stdenv.mkDerivation (finalAttrs: {
   pname = "libappimage";
   version = "1.0.4-5";
 
+  outputs = [
+    "out"
+    "dev"
+  ];
+
   src = fetchFromGitHub {
     owner = "AppImageCommunity";
     repo = "libappimage";
@@ -62,6 +67,7 @@ stdenv.mkDerivation (finalAttrs: {
   '';
 
   cmakeFlags = [
+    "-DCMAKE_INSTALL_INCLUDEDIR=${placeholder "out"}/include"
     "-DUSE_SYSTEM_BOOST=1"
     "-DUSE_SYSTEM_LIBARCHIVE=1"
     "-DUSE_SYSTEM_SQUASHFUSE=1"
@@ -91,6 +97,18 @@ stdenv.mkDerivation (finalAttrs: {
     librsvg
     zlib
   ];
+
+  postInstall = ''
+    mkdir -p $dev/lib
+    mv $out/lib/*.a $dev/lib/
+
+    substituteInPlace $out/lib/cmake/libappimage/libappimageTargets-release.cmake \
+      --replace-fail "$out/lib/libappimage_hashlib.a" "$dev/lib/libappimage_hashlib.a" \
+      --replace-fail "$out/lib/libappimage_shared.a" "$dev/lib/libappimage_shared.a"
+
+    substituteInPlace $out/lib/cmake/libappimage/libappimageTargets.cmake \
+      --replace-fail "set(_IMPORT_PREFIX \"$out\")" "set(_IMPORT_PREFIX \"$dev\")"
+  '';
 
   strictDeps = true;
 
