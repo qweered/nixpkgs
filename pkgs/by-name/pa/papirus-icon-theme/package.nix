@@ -27,8 +27,8 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   ];
 
   propagatedBuildInputs = [
-    kdePackages.breeze-icons
-    hicolor-icon-theme
+    kdePackages.breeze-icons.out
+    hicolor-icon-theme.out
   ];
 
   # breeze-icons propagates qtbase
