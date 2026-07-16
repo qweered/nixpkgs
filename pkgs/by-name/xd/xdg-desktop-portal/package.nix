@@ -43,6 +43,12 @@ let
     rev = "ccea836b799256420788c463a638ded0636b1632";
     hash = "sha256-H8Bg9QCSkt/aBOaHLyHYC2ei6OU7UpcLq8zLurkYOuA=";
   };
+
+  gstWavparse = runCommand "gst-plugin-wavparse-${gst_all_1.gst-plugins-good.version}" { } ''
+    install -Dm755 \
+      ${lib.getLib gst_all_1.gst-plugins-good}/lib/gstreamer-1.0/libgstwavparse.so \
+      $out/lib/gstreamer-1.0/libgstwavparse.so
+  '';
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "xdg-desktop-portal";
@@ -200,6 +206,14 @@ stdenv.mkDerivation (finalAttrs: {
               -e 's|:${lib.getLib umockdev}/lib/girepository-1.0||' \
               -e 's|${lib.getLib umockdev}/lib/girepository-1.0:||' \
               -e 's|^${lib.getLib umockdev}/lib/girepository-1.0$||' \
+              <<< "''${gappsWrapperArgs[i + 2]}"
+          )
+        elif [[ ''${gappsWrapperArgs[i]} == GST_PLUGIN_SYSTEM_PATH_1_0 ]]; then
+          # The sound validator needs wavparse, but not the other plugins that
+          # gst-plugins-good makes available to the test suite.
+          gappsWrapperArgs[i + 2]=$(
+            sed \
+              's|${lib.getLib gst_all_1.gst-plugins-good}/lib/gstreamer-1.0|${gstWavparse}/lib/gstreamer-1.0|' \
               <<< "''${gappsWrapperArgs[i + 2]}"
           )
         fi
