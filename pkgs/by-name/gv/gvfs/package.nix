@@ -48,6 +48,12 @@ stdenv.mkDerivation (finalAttrs: {
   pname = "gvfs";
   version = "1.60.1";
 
+  outputs = [
+    "out"
+    "lib"
+    "dev"
+  ];
+
   src = fetchurl {
     url = "mirror://gnome/sources/gvfs/${lib.versions.majorMinor finalAttrs.version}/gvfs-${finalAttrs.version}.tar.xz";
     hash = "sha256-kOq6Mzq30xp/3q3kWVSlE8NmHM672aE4qrP7SB37nkA=";
@@ -61,6 +67,13 @@ stdenv.mkDerivation (finalAttrs: {
 
   postPatch = ''
     patchShebangs test
+
+    # The client libraries look up remote volume monitor descriptions here.
+    # Keep them together so library-only consumers do not need the daemon output.
+    substituteInPlace meson.build \
+      --replace-fail \
+        "gvfs_remote_volume_monitors_dir = gvfs_pkgdatadir / 'remote-volume-monitors'" \
+        "gvfs_remote_volume_monitors_dir = gvfs_pkglibdir / 'remote-volume-monitors'"
   '';
 
   nativeBuildInputs = [
@@ -109,6 +122,8 @@ stdenv.mkDerivation (finalAttrs: {
   ];
 
   mesonFlags = [
+    "--libexecdir=${placeholder "out"}/libexec"
+    "--localedir=${placeholder "lib"}/share/locale"
     "-Dsystemduserunitdir=${placeholder "out"}/lib/systemd/user"
     "-Dtmpfilesdir=no"
   ]
