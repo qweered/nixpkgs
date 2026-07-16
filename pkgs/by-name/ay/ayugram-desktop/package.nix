@@ -8,7 +8,7 @@
   withWebkit ? true,
 }:
 
-telegram-desktop.override {
+(telegram-desktop.override {
   pname = "ayugram-desktop";
   inherit withWebkit;
   unwrapped = telegram-desktop.unwrapped.overrideAttrs (
@@ -49,4 +49,7 @@ telegram-desktop.override {
       };
     }
   );
-}
+}).overrideAttrs
+  {
+    stripAllList = [ "bin" ];
+  }
