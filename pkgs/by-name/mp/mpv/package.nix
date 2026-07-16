@@ -107,8 +107,11 @@ symlinkJoin {
   pname = "mpv-with-scripts";
   inherit (mpv-unwrapped) version;
 
-  # TODO: don't link all mpv outputs
-  paths = [ mpv-unwrapped.all ];
+  paths = [
+    mpv-unwrapped
+    mpv-unwrapped.doc
+    mpv-unwrapped.man
+  ];
 
   nativeBuildInputs = [ makeBinaryWrapper ];
 
