@@ -22,6 +22,7 @@
   zlib,
   which,
   sysctl,
+  runtimeShell,
   buildLlvmPackages,
   updateAutotoolsGnuConfigScriptsHook,
   enableManpages ? false,
@@ -47,6 +48,7 @@ let
   # LLVM rebuild, but overriding doesn’t work when building libc++, libc++abi,
   # and libunwind. It also wants to disable LTO in the first rebuild.
   isDarwinBootstrap = lib.getName stdenv == "bootstrap-stage-xclang-stdenv-darwin";
+  splitStaticLibraries = enableSharedLibraries && !stdenv.hostPlatform.isWindows;
 in
 
 stdenv.mkDerivation (
@@ -110,6 +112,9 @@ stdenv.mkDerivation (
     outputs = [
       "out"
       "lib"
+    ]
+    ++ optional splitStaticLibraries "static"
+    ++ [
       "dev"
       "python"
     ];
@@ -561,7 +566,26 @@ stdenv.mkDerivation (
         ''
           cp NATIVE/bin/llvm-config $dev/bin/llvm-config-native
         ''
-    );
+    )
+    + optionalString splitStaticLibraries ''
+      mkdir -p "$static/lib"
+      mv "$lib"/lib/*.a "$static/lib/"
+      sed -i "/[.]a/ s|$lib|$static|g" \
+        "$dev/lib/cmake/llvm/LLVMExports-${lib.toLower finalAttrs.finalPackage.cmakeBuildType}.cmake"
+
+      for config in "$dev/bin/llvm-config" "$dev/bin/llvm-config-native"; do
+        if [[ ! -e "$config" || -L "$config" ]]; then
+          continue
+        fi
+        mv "$config" "$config-unwrapped"
+        substitute ${./llvm-config-wrapper.sh} "$config" \
+          --subst-var-by shell ${runtimeShell} \
+          --subst-var-by llvmConfig "$config-unwrapped" \
+          --subst-var-by libDir "$lib/lib" \
+          --subst-var-by staticDir "$static/lib"
+        chmod +x "$config"
+      done
+    '';
 
     doCheck =
       !isDarwinBootstrap
