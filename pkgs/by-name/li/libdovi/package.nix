@@ -11,6 +11,11 @@ rustPlatform.buildRustPackage (finalAttrs: {
   pname = "libdovi";
   version = "3.3.1";
 
+  outputs = [
+    "out"
+    "dev"
+  ];
+
   src = fetchCrate {
     pname = "dolby_vision";
     inherit (finalAttrs) version;
@@ -35,6 +40,10 @@ rustPlatform.buildRustPackage (finalAttrs: {
     runHook preInstall
     ${buildPackages.rust.envVars.setEnv} cargo cinstall -j $NIX_BUILD_CORES --release --frozen --prefix=${placeholder "out"} --target ${stdenv.hostPlatform.rust.rustcTarget}
     runHook postInstall
+  '';
+
+  postInstall = ''
+    moveToOutput "lib/*.a" "$dev"
   '';
 
   checkPhase = ''
