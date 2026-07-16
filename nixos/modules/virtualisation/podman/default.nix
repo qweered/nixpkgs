@@ -257,6 +257,7 @@ in
 
       virtualisation.containers = {
         enable = true; # Enable common /etc/containers configuration
+        containersConf.cniPlugins = lib.mkDefault [ ];
         containersConf.settings = {
           network = {
             network_backend = "netavark";

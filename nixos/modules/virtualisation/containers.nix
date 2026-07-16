@@ -40,6 +40,7 @@ in
 
     containersConf.cniPlugins = mkOption {
       type = types.listOf types.package;
+      default = [ pkgs.cni-plugins ];
       defaultText = literalExpression ''
         [
           pkgs.cni-plugins
@@ -112,9 +113,6 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-
-    virtualisation.containers.containersConf.cniPlugins = [ pkgs.cni-plugins ];
-
     virtualisation.containers.containersConf.settings = {
       network.cni_plugin_dirs = map (p: "${lib.getBin p}/bin") cfg.containersConf.cniPlugins;
       engine = {
