@@ -50,7 +50,7 @@ stdenv.mkDerivation rec {
 
   strictDeps = true;
 
-  propagatedBuildInputs = [ libdrm ];
+  buildInputs = [ libdrm ];
 
   nativeBuildInputs = [
     bison
