@@ -9,6 +9,11 @@ stdenv.mkDerivation (finalAttrs: {
   pname = "simdjson";
   version = "4.6.4";
 
+  outputs = [
+    "out"
+    "dev"
+  ];
+
   src = fetchFromGitHub {
     owner = "simdjson";
     repo = "simdjson";
