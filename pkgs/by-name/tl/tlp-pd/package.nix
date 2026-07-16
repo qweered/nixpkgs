@@ -16,9 +16,11 @@ python3Packages.buildPythonApplication {
 
   pyproject = false; # Built with make
 
+  # This is a script-only application, so it does not need the dependencies'
+  # headers and build tooling at runtime.
   dependencies = with python3Packages; [
-    pygobject3
-    dbus-python
+    pygobject3.out
+    dbus-python.out
   ];
 
   makeFlags = [ "DESTDIR=${placeholder "out"}" ];
