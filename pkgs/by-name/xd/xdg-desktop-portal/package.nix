@@ -185,9 +185,26 @@ stdenv.mkDerivation (finalAttrs: {
 
   # We can't disable the installedTests output when doCheck is disabled,
   # because that produces an infinite recursion.
-  preFixup = lib.optionalString (!finalAttrs.finalPackage.doCheck) ''
-    mkdir $installedTests
-  '';
+  preFixup =
+    lib.optionalString (!finalAttrs.finalPackage.doCheck) ''
+      mkdir $installedTests
+    ''
+    + ''
+      # umockdev is only used by the tests, but checkInputs are visible to the
+      # GApp wrapper hook and would otherwise leak its typelib into the runtime
+      # closure.
+      for ((i = 0; i < ''${#gappsWrapperArgs[@]}; i++)); do
+        if [[ ''${gappsWrapperArgs[i]} == GI_TYPELIB_PATH ]]; then
+          gappsWrapperArgs[i + 2]=$(
+            sed \
+              -e 's|:${lib.getLib umockdev}/lib/girepository-1.0||' \
+              -e 's|${lib.getLib umockdev}/lib/girepository-1.0:||' \
+              -e 's|^${lib.getLib umockdev}/lib/girepository-1.0$||' \
+              <<< "''${gappsWrapperArgs[i + 2]}"
+          )
+        fi
+      done
+    '';
 
   passthru = {
     tests = {
