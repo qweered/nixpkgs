@@ -30,6 +30,11 @@ stdenv.mkDerivation (finalAttrs: {
   inherit version;
   __structuredAttrs = true;
 
+  outputs = [
+    "out"
+    "dev"
+  ];
+
   src = fetchFromGitHub {
     owner = "protocolbuffers";
     repo = "protobuf";
@@ -127,6 +132,29 @@ stdenv.mkDerivation (finalAttrs: {
   propagatedBuildInputs = [
     abseil-cpp
   ];
+
+  postFixup = ''
+    moveToOutput "lib/*.a" "$dev"
+
+    find "$dev/lib/cmake" -type f \
+      -exec sed -i "s|$out/include|$dev/include|g" {} +
+
+    for archive in "$dev"/lib/*.a; do
+      [ -e "$archive" ] || continue
+      archiveName="''${archive##*/}"
+      find "$dev/lib/cmake" -type f \
+        -exec sed -i "s|$out/lib/$archiveName|$dev/lib/$archiveName|g" {} +
+    done
+
+    if [ -e "$dev/lib/pkgconfig/upb.pc" ] && [ -e "$dev/lib/libupb.a" ]; then
+      substituteInPlace "$dev/lib/pkgconfig/upb.pc" \
+        --replace-fail "libdir=$out/lib" "libdir=$dev/lib"
+    fi
+  ''
+  + lib.optionalString (!enableShared) ''
+    find "$dev/lib/pkgconfig" -type f \
+      -exec sed -i "s|libdir=$out/lib|libdir=$dev/lib|g" {} +
+  '';
 
   strictDeps = true;
 
