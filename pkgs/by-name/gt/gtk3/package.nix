@@ -5,9 +5,6 @@
   fetchurl,
   pkg-config,
   gettext,
-  docbook-xsl-nons,
-  docbook_xml_dtd_43,
-  gtk-doc,
   meson,
   mesonEmulatorHook,
   ninja,
@@ -15,49 +12,49 @@
   makeWrapper,
   shared-mime-info,
   isocodes,
-  expat,
   glib,
   cairo,
   pango,
   gdk-pixbuf,
   atk,
-  at-spi2-atk,
-  gobject-introspection,
-  buildPackages,
-  withIntrospection ?
-    lib.meta.availableOn stdenv.hostPlatform gobject-introspection
-    && stdenv.hostPlatform.emulatorAvailable buildPackages,
-  compileSchemas ? stdenv.hostPlatform.emulatorAvailable buildPackages,
   fribidi,
-  libxrender,
-  libxrandr,
-  libxi,
-  libxinerama,
-  libxfixes,
-  libxdamage,
-  libxcursor,
-  libxcomposite,
-  libsm,
-  libice,
   libepoxy,
   libxkbcommon,
-  libxml2,
   gnome,
   gsettings-desktop-schemas,
   sassc,
-  trackerSupport ? stdenv.hostPlatform.isLinux && (stdenv.buildPlatform == stdenv.hostPlatform),
-  tinysparql,
+  testers,
   x11Support ? stdenv.hostPlatform.isLinux || stdenv.hostPlatform.isFreeBSD,
+  libice,
+  libsm,
+  libxcomposite,
+  libxcursor,
+  libxdamage,
+  libxfixes,
+  libxi,
+  libxrandr,
+  libxrender,
   waylandSupport ? stdenv.hostPlatform.isLinux || stdenv.hostPlatform.isFreeBSD,
   libGL,
   wayland,
   wayland-protocols,
+  wayland-scanner,
+  compileSchemas ? stdenv.hostPlatform.emulatorAvailable buildPackages,
+  withIntrospection ?
+    lib.meta.availableOn stdenv.hostPlatform gobject-introspection && compileSchemas,
+  buildPackages,
+  gobject-introspection,
+  docbook_xml_dtd_43,
+  docbook-xsl-nons,
+  gtk-doc,
+  libxml2,
   xineramaSupport ? stdenv.hostPlatform.isLinux,
+  libxinerama,
   cupsSupport ? stdenv.hostPlatform.isLinux,
   cups,
+  trackerSupport ? stdenv.hostPlatform.isLinux && (stdenv.buildPlatform == stdenv.hostPlatform),
+  tinysparql,
   broadwaySupport ? true,
-  wayland-scanner,
-  testers,
 }:
 
 let
@@ -131,8 +128,7 @@ stdenv.mkDerivation (finalAttrs: {
     docbook_xml_dtd_43
     docbook-xsl-nons
     gtk-doc
-    # For xmllint
-    libxml2
+    libxml2 # for xmllint
   ]
   ++
     lib.optionals
@@ -144,31 +140,30 @@ stdenv.mkDerivation (finalAttrs: {
     wayland-scanner
   ];
 
-  buildInputs =
-    lib.optionals (x11Support || waylandSupport) [
-      # TODO: Reorder me on `staging`.
-      libxkbcommon
-    ]
-    ++ [
-      (libepoxy.override { inherit x11Support; })
-    ]
-    ++ lib.optionals (x11Support || waylandSupport) [
-      isocodes
-    ]
-    ++ lib.optionals trackerSupport [
-      tinysparql
-    ];
+  buildInputs = [
+    fribidi
+    (libepoxy.override { inherit x11Support; })
+  ]
+  ++ lib.optionals (x11Support || waylandSupport) [
+    isocodes
+    libxkbcommon
+  ]
+  ++ lib.optionals trackerSupport [
+    tinysparql
+  ];
   #TODO: colord?
 
+  # atk, cairo, gdk-pixbuf, glib and pango are named in the public `Requires:`
+  # of gtk+-3.0.pc / gdk-3.0.pc, so consumers cannot resolve those modules
+  # without them. gsettings-desktop-schemas is propagated for its runtime
+  # schemas instead. `atk` also provides atk-bridge-2.0.pc
   propagatedBuildInputs = [
-    at-spi2-atk
     atk
     cairo
-    expat
-    fribidi
     gdk-pixbuf
     glib
     gsettings-desktop-schemas
+    pango
   ]
   ++ lib.optionals x11Support [
     libice
@@ -180,10 +175,6 @@ stdenv.mkDerivation (finalAttrs: {
     libxi
     libxrandr
     libxrender
-  ]
-  ++ [
-    # TODO: Reorder me on `staging`.
-    pango
   ]
   ++ lib.optionals waylandSupport [
     libGL

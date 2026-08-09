@@ -7,12 +7,11 @@
   pkg-config,
   xdg-desktop-portal,
   gtk3,
-  gnome-settings-daemon,
   gnome-desktop,
   glib,
   wrapGAppsHook3,
   gsettings-desktop-schemas,
-  runCommand,
+  withWallpaperPreview ? true,
 }:
 
 stdenv.mkDerivation (finalAttrs: {
@@ -38,12 +37,21 @@ stdenv.mkDerivation (finalAttrs: {
     gtk3
     xdg-desktop-portal
     gsettings-desktop-schemas # settings exposed by settings portal
-    gnome-desktop
-    # schemas needed for settings api (mostly useless now that fonts were moved to g-d-s, just mouse and xsettings)
-    (runCommand "gnome-settings-daemon-${gnome-settings-daemon.version}-gsettings-schemas" { } ''
-      mkdir -p $out/share
-      cp -r ${gnome-settings-daemon}/share/gsettings-schemas/ $out/share/
-    '')
+  ]
+  ++ lib.optionals withWallpaperPreview [
+    # Only the wallpaper preview uses this, through libgnome-desktop-3. Building
+    # the GTK 4 libraries as well would drag gtk4 and gst-plugins-bad into the
+    # closure for no gain.
+    (gnome-desktop.override { withGtk4 = false; })
+  ];
+
+  # These are all `auto` upstream, so a dependency going missing would silently
+  # drop a portal instead of failing the build.
+  mesonFlags = [
+    (lib.mesonEnable "wallpaper" withWallpaperPreview)
+    (lib.mesonEnable "settings" true)
+    (lib.mesonEnable "appchooser" true)
+    (lib.mesonEnable "lockdown" true)
   ];
 
   meta = {

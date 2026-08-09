@@ -26,11 +26,14 @@
   docbook-xsl-nons,
   gsettings-desktop-schemas,
   withSystemd ? lib.meta.availableOn stdenv.hostPlatform systemd,
+  withGtk4 ? true,
 }:
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "gnome-desktop";
   version = "44.5";
+
+  strictDeps = true;
 
   outputs = [
     "out"
@@ -60,16 +63,18 @@ stdenv.mkDerivation (finalAttrs: {
     gobject-introspection
     gtk-doc
     docbook-xsl-nons
-    glib
   ];
 
   buildInputs = [
     xkeyboard_config
     libxkbcommon # for xkbregistry
     isocodes
+    # Required unconditionally: the legacy libgnome-desktop-3 is always built.
     gtk3
-    gtk4
     glib
+  ]
+  ++ lib.optionals withGtk4 [
+    gtk4
   ]
   ++ lib.optionals withSystemd [
     systemd
@@ -86,12 +91,11 @@ stdenv.mkDerivation (finalAttrs: {
   ];
 
   mesonFlags = [
-    "-Dgtk_doc=true"
-    "-Ddesktop_docs=false"
+    (lib.mesonBool "gtk_doc" true)
+    (lib.mesonBool "desktop_docs" false)
+    (lib.mesonEnable "udev" stdenv.hostPlatform.isLinux)
     (lib.mesonEnable "systemd" withSystemd)
-  ]
-  ++ lib.optionals (!stdenv.hostPlatform.isLinux) [
-    "-Dudev=disabled"
+    (lib.mesonBool "build_gtk4" withGtk4)
   ];
 
   separateDebugInfo = stdenv.hostPlatform.isLinux;
