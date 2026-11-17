@@ -9,7 +9,7 @@
 
     services.displayManager.dux-greeter = {
       enable = true;
-      compositor.name = "niri";
+      # The compositor is detected from the enabled compositor module.
     };
 
     # Starting the actual greeter needs a GPU; this test covers the cache

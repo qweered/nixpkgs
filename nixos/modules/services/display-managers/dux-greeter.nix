@@ -60,14 +60,56 @@ let
     ];
   };
 
-  compositorOptionPath = compositorOptionPaths.${cfg.compositor.name};
+  # `mangowc` is the pre-rename name of mango and is only accepted as an alias.
+  selectableCompositors = builtins.filter (name: name != "mangowc") (
+    lib.attrNames compositorOptionPaths
+  );
+
+  # The compositor a session runs, e.g. "hyprland" for "hyprland-uwsm".
+  compositorFromSession =
+    session:
+    if session == null then
+      null
+    else
+      lib.findFirst (
+        name: name == session || lib.hasPrefix "${name}-" session
+      ) null selectableCompositors;
+
+  enabledCompositors = builtins.filter (
+    name: lib.attrByPath (compositorOptionPaths.${name} ++ [ "enable" ]) false config
+  ) selectableCompositors;
+
+  # An explicit choice wins, then the compositor of the default session, then a
+  # uniquely enabled compositor.
+  detectedCompositor =
+    let
+      fromSession = compositorFromSession (sessionData.autologinSession or null);
+    in
+    if fromSession != null then
+      fromSession
+    else if lib.length enabledCompositors == 1 then
+      builtins.head enabledCompositors
+    else
+      null;
+
+  # The last fallback only exists to keep evaluation going; the assertion below
+  # reports the actual problem.
+  compositorName =
+    if cfg.compositor.name != null then
+      cfg.compositor.name
+    else if detectedCompositor != null then
+      detectedCompositor
+    else
+      builtins.head selectableCompositors;
+
+  compositorOptionPath = compositorOptionPaths.${compositorName};
   compositorEnableOption = compositorOptionPath ++ [ "enable" ];
 
   # `mangowc` is a deprecated alias, but the greeter knows both names.
-  compositorCommand = if cfg.compositor.name == "mangowc" then "mango" else cfg.compositor.name;
+  compositorCommand = if compositorName == "mangowc" then "mango" else compositorName;
 
   compositorPkg =
-    if cfg.compositor.name == "miracle-wm" then
+    if compositorName == "miracle-wm" then
       pkgs.miracle-wm
     else
       lib.attrByPath (compositorOptionPath ++ [ "package" ]) null config;
@@ -190,12 +232,18 @@ in
 
     compositor = {
       name = mkOption {
-        type = types.enum (lib.attrNames compositorOptionPaths);
+        type = types.nullOr (types.enum (lib.attrNames compositorOptionPaths));
+        default = null;
         example = "niri";
         description = ''
           The Wayland compositor to run the greeter in.
 
-          The specified compositor must be enabled via its corresponding
+          When left as `null`, the compositor is taken from
+          {option}`services.displayManager.defaultSession`, falling back to the
+          only enabled compositor module. Set this explicitly if the compositor
+          cannot be detected automatically.
+
+          The selected compositor must be enabled via its corresponding
           `programs.<compositor>.enable` option.
 
           Supported compositors:
@@ -317,9 +365,23 @@ in
   config = mkIf cfg.enable {
     assertions = [
       {
-        assertion = lib.attrByPath compositorEnableOption false config;
+        assertion = cfg.compositor.name != null || detectedCompositor != null;
         message = ''
-          Dux Greeter: The compositor "${cfg.compositor.name}" is not enabled.
+          Dux Greeter: could not determine which compositor to run the greeter in.
+
+          Enable exactly one supported compositor module, set
+          services.displayManager.defaultSession to one of the available sessions,
+          or set services.displayManager.dux-greeter.compositor.name explicitly.
+
+          Supported compositors: ${lib.concatStringsSep ", " selectableCompositors}
+        '';
+      }
+      {
+        assertion =
+          (cfg.compositor.name == null && detectedCompositor == null)
+          || lib.attrByPath compositorEnableOption false config;
+        message = ''
+          Dux Greeter: The compositor "${compositorName}" is not enabled.
 
           Please enable it via:
             ${lib.showOption compositorEnableOption} = true;
