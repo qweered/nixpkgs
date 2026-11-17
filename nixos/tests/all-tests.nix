@@ -594,6 +594,7 @@ in
   dublin-traceroute = runTest ./dublin-traceroute.nix;
   dufs = runTest ./dufs.nix;
   duplicity = runTest ./duplicity.nix;
+  dux-greeter = runTest ./dux-greeter.nix;
   dwl = runTestOn [ "x86_64-linux" "aarch64-linux" ] ./dwl.nix;
   e57inspector = import ./e57inspector.nix { inherit pkgs runTest; };
   early-mount-options = runTest ./early-mount-options.nix;

@@ -303,10 +303,20 @@ in
       material-symbols
     ];
 
-    systemd.tmpfiles.settings."10-dms-greeter".${cacheDir}.d = {
-      user = "dms-greeter";
-      group = "dms-greeter";
-      mode = "0750";
+    systemd.tmpfiles.settings."10-dms-greeter".${cacheDir} = {
+      d = {
+        user = "dms-greeter";
+        group = "dms-greeter";
+        mode = "0750";
+      };
+      # Migrate state left behind by a different greeter user, including
+      # hidden entries such as .cache. Without this the greeter fails with
+      # "extracting embedded UI: mkdir /var/lib/dms-greeter/.cache/dms-greeter-shell: permission denied"
+      # when /var/lib/dms-greeter was previously used by another account.
+      Z = {
+        user = "dms-greeter";
+        group = "dms-greeter";
+      };
     };
 
     systemd.services.greetd.preStart =
