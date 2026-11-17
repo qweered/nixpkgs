@@ -23,21 +23,46 @@ let
   cfgAutoLogin = config.services.displayManager.autoLogin;
   sessionData = config.services.displayManager.sessionData;
 
-  # Miracle WM is nested under `programs.wayland.miracle-wm` unlike the rest
-  compositorOption =
-    if cfg.compositor.name == "miracle-wm" then "wayland.miracle-wm" else "${cfg.compositor.name}";
   cacheDir = "/var/lib/dms-greeter";
 
-  # Not all compositor packages match the name they use and Miracle does not have a package option
+  # Compositors are not all declared in the same place: miracle-wm lives under
+  # `programs.wayland` and has no package option of its own.
+  compositorOptionPaths = {
+    hyprland = [
+      "programs"
+      "hyprland"
+    ];
+    labwc = [
+      "programs"
+      "labwc"
+    ];
+    mangowc = [
+      "programs"
+      "mangowc"
+    ];
+    miracle-wm = [
+      "programs"
+      "wayland"
+      "miracle-wm"
+    ];
+    niri = [
+      "programs"
+      "niri"
+    ];
+    sway = [
+      "programs"
+      "sway"
+    ];
+  };
+
+  compositorOptionPath = compositorOptionPaths.${cfg.compositor.name};
+  compositorEnableOption = compositorOptionPath ++ [ "enable" ];
+
   compositorPkg =
     if cfg.compositor.name == "miracle-wm" then
       pkgs.miracle-wm
     else
-      lib.attrByPath [
-        "programs"
-        cfg.compositor.name
-        "package"
-      ] null config;
+      lib.attrByPath (compositorOptionPath ++ [ "package" ]) null config;
 
   greeterScript = pkgs.writeShellScriptBin "dms-greeter-start" ''
     export PATH=$PATH:${
@@ -98,20 +123,49 @@ let
 
   jq = getExe pkgs.jq;
 
-  configFilesFromHome =
-    if cfg.configHome != null then
-      [
-        # Old directories kept for compability with DMS < 2.0.0
-        "${cfg.configHome}/.config/DankMaterialShell/settings.json"
-        "${cfg.configHome}/.local/state/DankMaterialShell/session.json"
-        "${cfg.configHome}/.cache/DankMaterialShell/dms-colors.json"
+  # Files copied from `configHome`. Later sources win, so the current `dms`
+  # paths take precedence over the legacy `DankMaterialShell` ones. The greeter
+  # reads `colors.json`, while DMS writes `dms-colors.json`.
+  configHomeFiles = [
+    {
+      dest = "settings.json";
+      sources = [
+        ".config/DankMaterialShell/settings.json"
+        ".config/dms/settings.json"
+      ];
+    }
+    {
+      dest = "session.json";
+      sources = [
+        ".local/state/DankMaterialShell/session.json"
+        ".local/state/dms/session.json"
+      ];
+    }
+    {
+      dest = "colors.json";
+      sources = [
+        ".cache/DankMaterialShell/dms-colors.json"
+        ".cache/dms/dms-colors.json"
+      ];
+    }
+  ];
 
-        "${cfg.configHome}/.config/dms/settings.json"
-        "${cfg.configHome}/.local/state/dms/session.json"
-        "${cfg.configHome}/.cache/dms/dms-colors.json"
-      ]
-    else
-      [ ];
+  # `configFiles` are copied under their own name, then the files from
+  # `configHome` are copied after them so that the latter take precedence.
+  configFilesToCopy =
+    lib.map (source: {
+      inherit source;
+      dest = ".";
+    }) cfg.configFiles
+    ++ lib.optionals (cfg.configHome != null) (
+      lib.concatMap (
+        { dest, sources }:
+        lib.map (source: {
+          inherit dest;
+          source = "${cfg.configHome}/${source}";
+        }) sources
+      ) configHomeFiles
+    );
 in
 {
   imports = [
@@ -128,14 +182,7 @@ in
 
     compositor = {
       name = mkOption {
-        type = types.enum [
-          "niri"
-          "hyprland"
-          "sway"
-          "mangowc"
-          "miracle-wm"
-          "labwc"
-        ];
+        type = types.enum (lib.attrNames compositorOptionPaths);
         example = "niri";
         description = ''
           The Wayland compositor to run the greeter in.
@@ -260,16 +307,12 @@ in
   config = mkIf cfg.enable {
     assertions = [
       {
-        assertion =
-          # Assemble the full attribute structure because miracle-wm is not nested in the same location as the others
-          lib.attrByPath (
-            [ "programs" ] ++ lib.splitString "." compositorOption ++ [ "enable" ]
-          ) false config;
+        assertion = lib.attrByPath compositorEnableOption false config;
         message = ''
           Dux Greeter: The compositor "${cfg.compositor.name}" is not enabled.
 
-          Please enable the compositor via:
-            programs.${compositorOption}.enable = true;
+          Please enable it via:
+            ${lib.showOption compositorEnableOption} = true;
         '';
       }
       {
@@ -319,65 +362,58 @@ in
       };
     };
 
-    systemd.services.greetd.preStart =
-      let
-        allConfigFiles = cfg.configFiles ++ configFilesFromHome;
-      in
-      ''
-        cd ${cacheDir}
-        ${lib.concatStringsSep "\n" (
-          lib.map (f: ''
-            if [ -f "${f}" ]; then
-                cp "${f}" .
-            fi
-          '') allConfigFiles
-        )}
-
-        if [ -f session.json ]; then
-            copy_wallpaper() {
-                local path=$(${jq} -r ".$1 // empty" session.json)
-                if [ -f "$path" ]; then
-                    cp "$path" "$2"
-                    ${jq} ".$1 = \"${cacheDir}/$2\"" session.json > session.tmp
-                    mv session.tmp session.json
-                fi
-            }
-
-            copy_monitor_wallpapers() {
-                ${jq} -r ".$1 // {} | to_entries[] | .key + \":\" + .value" session.json 2>/dev/null | while IFS=: read monitor path; do
-                    local dest="$2-$(echo "$monitor" | tr -c '[:alnum:]' '-')"
-                    if [ -f "$path" ]; then
-                        cp "$path" "$dest"
-                        ${jq} --arg m "$monitor" --arg p "${cacheDir}/$dest" ".$1[\$m] = \$p" session.json > session.tmp
-                        mv session.tmp session.json
-                    fi
-                done
-            }
-
-            copy_wallpaper "wallpaperPath" "wallpaper"
-            copy_wallpaper "wallpaperPathLight" "wallpaper-light"
-            copy_wallpaper "wallpaperPathDark" "wallpaper-dark"
-            copy_monitor_wallpapers "monitorWallpapers" "wallpaper-monitor"
-            copy_monitor_wallpapers "monitorWallpapersLight" "wallpaper-monitor-light"
-            copy_monitor_wallpapers "monitorWallpapersDark" "wallpaper-monitor-dark"
+    systemd.services.greetd.preStart = ''
+      cd ${cacheDir}
+      ${lib.concatMapStrings ({ source, dest }: ''
+        if [ -f "${source}" ]; then
+            cp "${source}" "${dest}"
         fi
+      '') configFilesToCopy}
 
-        if [ -f settings.json ]; then
-            theme_file="$(${jq} -r '.customThemeFile // empty' settings.json)"
-            if [ -f "$theme_file" ] && [ -r "$theme_file" ]; then
-                cp "$theme_file" custom-theme.json
-                mv settings.json settings.orig.json
-                ${jq} '.customThemeFile = "${cacheDir}/custom-theme.json"' settings.orig.json > settings.json
-            fi
-        fi
+      if [ -f session.json ]; then
+          copy_wallpaper() {
+              local path=$(${jq} -r ".$1 // empty" session.json)
+              if [ -f "$path" ]; then
+                  cp "$path" "$2"
+                  ${jq} ".$1 = \"${cacheDir}/$2\"" session.json > session.tmp
+                  mv session.tmp session.json
+              fi
+          }
 
-        mv dms-colors.json colors.json || :
-        chown dms-greeter:dms-greeter * || :
-      '';
+          copy_monitor_wallpapers() {
+              ${jq} -r ".$1 // {} | to_entries[] | .key + \":\" + .value" session.json 2>/dev/null | while IFS=: read monitor path; do
+                  local dest="$2-$(echo "$monitor" | tr -c '[:alnum:]' '-')"
+                  if [ -f "$path" ]; then
+                      cp "$path" "$dest"
+                      ${jq} --arg m "$monitor" --arg p "${cacheDir}/$dest" ".$1[\$m] = \$p" session.json > session.tmp
+                      mv session.tmp session.json
+                  fi
+              done
+          }
 
-    services.displayManager.dux-greeter.configFiles = lib.mkIf (
-      cfg.configHome != null
-    ) configFilesFromHome;
+          copy_wallpaper "wallpaperPath" "wallpaper"
+          copy_wallpaper "wallpaperPathLight" "wallpaper-light"
+          copy_wallpaper "wallpaperPathDark" "wallpaper-dark"
+          copy_monitor_wallpapers "monitorWallpapers" "wallpaper-monitor"
+          copy_monitor_wallpapers "monitorWallpapersLight" "wallpaper-monitor-light"
+          copy_monitor_wallpapers "monitorWallpapersDark" "wallpaper-monitor-dark"
+      fi
+
+      if [ -f settings.json ]; then
+          theme_file="$(${jq} -r '.customThemeFile // empty' settings.json)"
+          if [ -f "$theme_file" ] && [ -r "$theme_file" ]; then
+              cp "$theme_file" custom-theme.json
+              mv settings.json settings.orig.json
+              ${jq} '.customThemeFile = "${cacheDir}/custom-theme.json"' settings.orig.json > settings.json
+          fi
+      fi
+
+      # Files listed in configFiles are copied under the name DMS uses.
+      mv dms-colors.json colors.json 2>/dev/null || :
+
+      # greetd runs as root, so the files copied above are owned by root.
+      chown --recursive --no-dereference dms-greeter:dms-greeter ${cacheDir}
+    '';
 
     users.groups.dms-greeter = { };
     users.users.dms-greeter = {
