@@ -36,9 +36,14 @@ let
       "programs"
       "labwc"
     ];
+    mango = [
+      "programs"
+      "mango"
+    ];
+    # `mangowc` is the pre-rename name of mango and is kept as an alias.
     mangowc = [
       "programs"
-      "mangowc"
+      "mango"
     ];
     miracle-wm = [
       "programs"
@@ -57,6 +62,9 @@ let
 
   compositorOptionPath = compositorOptionPaths.${cfg.compositor.name};
   compositorEnableOption = compositorOptionPath ++ [ "enable" ];
+
+  # `mangowc` is a deprecated alias, but the greeter knows both names.
+  compositorCommand = if cfg.compositor.name == "mangowc" then "mango" else cfg.compositor.name;
 
   compositorPkg =
     if cfg.compositor.name == "miracle-wm" then
@@ -79,7 +87,7 @@ let
           "--cache-dir"
           cacheDir
           "--command"
-          cfg.compositor.name
+          compositorCommand
         ]
         ++ lib.optionals (cfg.compositor.customConfig != "") [
           "-C"
@@ -197,6 +205,8 @@ in
           - mango: A dwm-inspired Wayland compositor with modern config options and multiple layouts
           - miracle-wm: A keyboard-driven Wayland compositor with smooth animations and extensibility
           - labwc: Lightweight stacking Wayland compositor inspired by Openbox
+
+          `mangowc` is accepted as a deprecated alias for `mango`.
         '';
       };
 
