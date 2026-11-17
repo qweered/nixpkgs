@@ -109,18 +109,23 @@ let
   compositorCommand = if compositorName == "mangowc" then "mango" else compositorName;
 
   compositorPkg =
-    if compositorName == "miracle-wm" then
+    if cfg.compositor.package != null then
+      cfg.compositor.package
+    else if compositorName == "miracle-wm" then
       pkgs.miracle-wm
     else
       lib.attrByPath (compositorOptionPath ++ [ "package" ]) null config;
 
   greeterScript = pkgs.writeShellScriptBin "dms-greeter-start" ''
     export PATH=$PATH:${
-      makeBinPath [
-        cfg.quickshell.package
-        compositorPkg
-        pkgs.glib # provides gdbus, used by the fprintd hardware probe and portal reads
-      ]
+      makeBinPath (
+        [
+          cfg.quickshell.package
+          compositorPkg
+          pkgs.glib # provides gdbus, used by the fprintd hardware probe and portal reads
+        ]
+        ++ cfg.extraPackages
+      )
     }
     ${
       escapeShellArgs (
@@ -135,6 +140,7 @@ let
           "-C"
           "${pkgs.writeText "dmsgreeter-compositor-config" cfg.compositor.customConfig}"
         ]
+        ++ lib.optionals cfg.logs.save [ "--debug" ]
       )
     } ${optionalString cfg.logs.save "> ${cfg.logs.path} 2>&1"}
   '';
@@ -244,7 +250,8 @@ in
           cannot be detected automatically.
 
           The selected compositor must be enabled via its corresponding
-          `programs.<compositor>.enable` option.
+          `programs.<compositor>.enable` option, unless
+          {option}`services.displayManager.dux-greeter.compositor.package` is set.
 
           Supported compositors:
           - niri: A scrollable-tiling Wayland compositor
@@ -255,6 +262,22 @@ in
           - labwc: Lightweight stacking Wayland compositor inspired by Openbox
 
           `mangowc` is accepted as a deprecated alias for `mango`.
+        '';
+      };
+
+      package = mkOption {
+        type = types.nullOr types.package;
+        default = null;
+        example = literalExpression "pkgs.hyprland";
+        description = ''
+          Package that provides the compositor binary.
+
+          Defaults to the package option of the enabled compositor module, or
+          `pkgs.miracle-wm` for miracle-wm, which has no package option.
+
+          Setting this also skips the check that the compositor module is
+          enabled, which is useful when the compositor is installed without
+          `programs.<compositor>.enable`.
         '';
       };
 
@@ -345,6 +368,18 @@ in
       };
     };
 
+    extraPackages = mkOption {
+      type = types.listOf types.package;
+      default = [ ];
+      example = literalExpression "[ pkgs.fprintd pkgs.brightnessctl ]";
+      description = ''
+        Extra packages to add to the `PATH` of the greeter.
+
+        Useful for tools the greeter starts to probe hardware, for example
+        fingerprint readers.
+      '';
+    };
+
     logs = {
       save = mkEnableOption "saving logs from Dux Greeter to a file";
 
@@ -379,6 +414,7 @@ in
       {
         assertion =
           (cfg.compositor.name == null && detectedCompositor == null)
+          || cfg.compositor.package != null
           || lib.attrByPath compositorEnableOption false config;
         message = ''
           Dux Greeter: The compositor "${compositorName}" is not enabled.
