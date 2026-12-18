@@ -1,30 +1,26 @@
 {
-  lib,
   stdenv,
+  lib,
   fetchurl,
   meson,
   ninja,
   pkg-config,
   python3,
-  bash-completion,
-  gst-plugins-base,
-  gst-plugins-bad,
-  gst-devtools,
-  libxml2,
-  flex,
   gettext,
   gobject-introspection,
-  # for passthru.gstreamerCpeParts
+  gst-plugins-base,
+  gst-plugins-bad,
+  # only for passthru.gstreamerCpeParts
   gstreamer,
   # Checks meson.is_cross_build(), so even canExecute isn't enough.
   enableDocumentation ? stdenv.hostPlatform == stdenv.buildPlatform,
   hotdoc,
   directoryListingUpdater,
-  apple-sdk_gstreamer,
+  apple-sdk,
 }:
 
 stdenv.mkDerivation (finalAttrs: {
-  pname = "gst-editing-services";
+  pname = "gst-rtsp-server";
   version = "1.28.9";
 
   outputs = [
@@ -33,8 +29,8 @@ stdenv.mkDerivation (finalAttrs: {
   ];
 
   src = fetchurl {
-    url = "https://gstreamer.freedesktop.org/src/gst-editing-services/gst-editing-services-${finalAttrs.version}.tar.xz";
-    hash = "sha256-I8r4Q5ugYwkdoibnoXdJFYSBBf9H69vndz//ohoJRpI=";
+    url = "https://gstreamer.freedesktop.org/src/gst-rtsp-server/gst-rtsp-server-${finalAttrs.version}.tar.xz";
+    hash = "sha256-uH7VZNhXoiajE1vSxC6ue0DrZAMcucvOEkcir5LMi50=";
   };
 
   separateDebugInfo = true;
@@ -45,34 +41,27 @@ stdenv.mkDerivation (finalAttrs: {
   nativeBuildInputs = [
     meson
     ninja
-    pkg-config
     gettext
     gobject-introspection
+    pkg-config
     python3
-    flex
   ]
   ++ lib.optionals enableDocumentation [
     hotdoc
   ];
 
   buildInputs = [
-    bash-completion
-    libxml2
-    gst-devtools
-    python3
-  ]
-  ++ lib.optionals stdenv.hostPlatform.isDarwin [
-    apple-sdk_gstreamer
-  ];
-
-  propagatedBuildInputs = [
     gst-plugins-base
     gst-plugins-bad
+  ]
+  ++ lib.optionals stdenv.hostPlatform.isDarwin [
+    apple-sdk
   ];
 
   mesonFlags = [
+    "-Dglib_debug=disabled" # cast checks should be disabled on stable releases
+    "-Dexamples=disabled" # requires many dependencies and probably not useful for our users
     (lib.mesonEnable "doc" enableDocumentation)
-    (lib.mesonEnable "tests" finalAttrs.finalPackage.doCheck)
   ];
 
   postPatch = ''
@@ -89,12 +78,14 @@ stdenv.mkDerivation (finalAttrs: {
   };
 
   meta = {
-    description = "Library for creation of audio/video non-linear editors";
-    mainProgram = "ges-launch-1.0";
+    description = "GStreamer RTSP server";
     homepage = "https://gstreamer.freedesktop.org";
+    longDescription = ''
+      A library on top of GStreamer for building an RTSP server.
+    '';
     license = lib.licenses.lgpl2Plus;
-    platforms = lib.platforms.unix;
-    maintainers = with lib.maintainers; [ AAAAAASomeThingsFailToEvaluate ];
     identifiers.cpeParts = gstreamer.passthru.gstreamerCpeParts finalAttrs.version;
+    platforms = lib.platforms.unix;
+    maintainers = with lib.maintainers; [ bkchr ];
   };
 })

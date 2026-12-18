@@ -5257,7 +5257,8 @@ with pkgs;
     nixStoreDir = config.nix.storeDir or builtins.storeDir;
   };
 
-  gst_all_1 = recurseIntoAttrs (callPackage ../development/libraries/gstreamer { });
+  # Keep the legacy scope available while consumers migrate to top-level packages.
+  gst_all_1 = callPackage ../development/libraries/gstreamer { };
 
   glirc = haskell.lib.compose.justStaticExecutables haskellPackages.glirc;
 
@@ -6980,6 +6981,22 @@ with pkgs;
 
   btop-cuda = btop.override { cudaSupport = true; };
   btop-rocm = btop.override { rocmSupport = true; };
+
+  icamerasrc-ipu6ep = icamerasrc-ipu6.override {
+    ipu6-camera-hal = ipu6ep-camera-hal;
+  };
+
+  icamerasrc-ipu6epmtl = icamerasrc-ipu6.override {
+    ipu6-camera-hal = ipu6epmtl-camera-hal;
+  };
+
+  icamerasrc-ipu7x = icamerasrc-ipu6.override {
+    ipuVariant = "ipu7";
+  };
+
+  icamerasrc-ipu75xa = icamerasrc-ipu7x.override {
+    ipu7x-camera-hal = ipu75xa-camera-hal;
+  };
 
   ipu6ep-camera-hal = ipu6-camera-hal.override {
     ipuVersion = "ipu6ep";
