@@ -5260,6 +5260,11 @@ with pkgs;
   # Keep the legacy scope available while consumers migrate to top-level packages.
   gst_all_1 = callPackage ../development/libraries/gstreamer { };
 
+  inherit (callPackage ../development/libraries/gstreamer/plugins { })
+    gst-element-map
+    gst-elements
+    ;
+
   glirc = haskell.lib.compose.justStaticExecutables haskellPackages.glirc;
 
   # Not moved to aliases while we decide if we should split the package again.

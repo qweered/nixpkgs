@@ -7,7 +7,8 @@
   cairo,
   dcompiler ? ldc,
   gdk-pixbuf,
-  gst_all_1,
+  gstreamer,
+  gst-elements,
   ldc,
   librsvg,
   glib,
@@ -20,9 +21,6 @@
   vte,
 }:
 
-let
-  inherit (gst_all_1) gstreamer gst-plugins-base gst-plugins-bad;
-in
 stdenv.mkDerivation (finalAttrs: {
   pname = "gtkd";
   version = "3.11.0";
@@ -45,7 +43,6 @@ stdenv.mkDerivation (finalAttrs: {
     gdk-pixbuf
     glib
     gstreamer
-    gst-plugins-base
     gtk3
     gtksourceview4
     libpeas
@@ -62,27 +59,28 @@ stdenv.mkDerivation (finalAttrs: {
   ];
 
   postPatch = ''
-    substituteAll ${./paths.d} generated/gtkd/gtkd/paths.d
+    gstreamer=${gstreamer.out} gst_plugins_base=${gst-elements.lib-video} \
+      substituteAll ${./paths.d} generated/gtkd/gtkd/paths.d
 
     substituteInPlace generated/gstreamer/gst/app/c/functions.d \
-      --replace libgstapp-1.0.so.0 ${gst-plugins-base}/lib/libgstapp-1.0.so.0 \
-      --replace libgstapp-1.0.0.dylib ${gst-plugins-base}/lib/libgstapp-1.0.0.dylib
+      --replace-fail libgstapp-1.0.so.0 ${gst-elements.lib-app}/lib/libgstapp-1.0.so.0 \
+      --replace-fail libgstapp-1.0.0.dylib ${gst-elements.lib-app}/lib/libgstapp-1.0.0.dylib
 
     substituteInPlace generated/gstreamer/gst/base/c/functions.d \
-      --replace libgstbase-1.0.so.0 ${gstreamer.out}/lib/libgstbase-1.0.so.0 \
-      --replace libgstbase-1.0.0.dylib ${gstreamer.out}/lib/libgstbase-1.0.0.dylib
+      --replace-fail libgstbase-1.0.so.0 ${gstreamer.out}/lib/libgstbase-1.0.so.0 \
+      --replace-fail libgstbase-1.0.0.dylib ${gstreamer.out}/lib/libgstbase-1.0.0.dylib
 
     substituteInPlace generated/gstreamer/gst/mpegts/c/functions.d \
-      --replace libgstmpegts-1.0.so.0 ${gst-plugins-bad.out}/lib/libgstmpegts-1.0.so.0 \
-      --replace libgstmpegts-1.0.0.dylib ${gst-plugins-bad.out}/lib/libgstmpegts-1.0.0.dylib
+      --replace-fail libgstmpegts-1.0.so.0 ${gst-elements.lib-mpegts}/lib/libgstmpegts-1.0.so.0 \
+      --replace-fail libgstmpegts-1.0.0.dylib ${gst-elements.lib-mpegts}/lib/libgstmpegts-1.0.0.dylib
 
     substituteInPlace generated/gstreamer/gstinterfaces/c/functions.d \
-      --replace libgstvideo-1.0.so.0 ${gst-plugins-base}/lib/libgstvideo-1.0.so.0 \
-      --replace libgstvideo-1.0.0.dylib ${gst-plugins-base}/lib/libgstvideo-1.0.0.dylib
+      --replace-fail libgstvideo-1.0.so.0 ${gst-elements.lib-video}/lib/libgstvideo-1.0.so.0 \
+      --replace-fail libgstvideo-1.0.0.dylib ${gst-elements.lib-video}/lib/libgstvideo-1.0.0.dylib
 
     substituteInPlace generated/gstreamer/gstreamer/c/functions.d \
-      --replace libgstreamer-1.0.so.0 ${gstreamer}/lib/libgstreamer-1.0.so.0 \
-      --replace libgstreamer-1.0.0.dylib ${gstreamer}/lib/libgstreamer-1.0.0.dylib
+      --replace-fail libgstreamer-1.0.so.0 ${gstreamer.out}/lib/libgstreamer-1.0.so.0 \
+      --replace-fail libgstreamer-1.0.0.dylib ${gstreamer.out}/lib/libgstreamer-1.0.0.dylib
 
     substituteInPlace generated/gtkd/atk/c/functions.d \
       --replace libatk-1.0.so.0 ${atk}/lib/libatk-1.0.so.0 \
@@ -146,6 +144,8 @@ stdenv.mkDerivation (finalAttrs: {
       --replace libvte-2.91.so.0 ${vte}/lib/libvte-2.91.so.0 \
       --replace libvte-2.91.0.dylib ${vte}/lib/libvte-2.91.0.dylib
   '';
+
+  enableParallelBuilding = true;
 
   makeFlags = [
     "prefix=${placeholder "out"}"

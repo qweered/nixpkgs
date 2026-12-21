@@ -184,17 +184,18 @@ stdenv.mkDerivation (finalAttrs: {
     [
       qtbase
       qtdeclarative
-      qtwayland
-      qtx11extras
     ]
+    ++ lib.optional enableWayland qtwayland
+    ++ lib.optional enableX11 qtx11extras
+    ++ lib.optional stdenv.hostPlatform.isDarwin qtmacextras
   )
   ++ lib.optionals qt6Support (
     with qt6;
     [
       qtbase
       qtdeclarative
-      qtwayland
     ]
+    ++ lib.optional enableWayland qtwayland
   )
   ++ lib.optionals stdenv.hostPlatform.isLinux [
     libdrm

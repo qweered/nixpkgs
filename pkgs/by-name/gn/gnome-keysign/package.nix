@@ -1,5 +1,7 @@
 {
   lib,
+  stdenv,
+  xvfb-run,
   fetchFromGitLab,
   fetchpatch,
   python3,
@@ -7,7 +9,8 @@
   gobject-introspection,
   gtk3,
   glib,
-  gst_all_1,
+  gstreamer,
+  gst-elements,
 }:
 
 python3.pkgs.buildPythonApplication (finalAttrs: {
@@ -44,11 +47,25 @@ python3.pkgs.buildPythonApplication (finalAttrs: {
     # TODO: add avahi support
     gtk3
     glib
-    gst_all_1.gstreamer
-    gst_all_1.gst-plugins-base
-    (gst_all_1.gst-plugins-good.override { gtkSupport = true; })
-    (gst_all_1.gst-plugins-bad.override { enableZbar = true; }) # for zbar plug-in
-  ];
+    gstreamer
+  ]
+  ++ (with gst-elements; [
+    lib-video # GstVideo introspection for video_convert_sample
+    autovideosrc
+    v4l2src # Camera backend selected by autovideosrc
+    videotestsrc # Fallback when no camera is available
+    tee
+    queue
+    videoconvert
+    zbar
+    fakesink
+    gtksink
+    # GstVideo.video_convert_sample builds a second pipeline internally.
+    appsrc
+    videoscale
+    videocrop
+    appsink
+  ]);
 
   propagatedBuildInputs = with python3.pkgs; [
     dbus-python
@@ -61,8 +78,35 @@ python3.pkgs.buildPythonApplication (finalAttrs: {
     twisted
   ];
 
-  # bunch of linting
-  doCheck = false;
+  # Exercise the actual scanner and its implicit conversion pipeline.
+  doCheck = stdenv.buildPlatform.canExecute stdenv.hostPlatform;
+  nativeCheckInputs = [ xvfb-run ];
+  installCheckPhase = ''
+    runHook preInstallCheck
+    export HOME="$TMPDIR"
+    export GST_REGISTRY_1_0="$TMPDIR/registry.bin"
+    timeout 30 xvfb-run -a ${python3.interpreter} - <<'PY'
+    from keysign.scan_barcode import BarcodeReaderGTK, Gst, gst_sample_to_pixbuf
+
+    Gst.init(None)
+    reader = BarcodeReaderGTK()
+    reader.run()
+    try:
+        # Without a camera, autovideosrc falls back to videotestsrc.
+        assert reader.pipeline.get_state(10 * Gst.SECOND).state == Gst.State.PLAYING
+    finally:
+        reader.pipeline.set_state(Gst.State.NULL)
+
+    source = Gst.parse_launch("videotestsrc num-buffers=1 ! appsink name=sink")
+    source.set_state(Gst.State.PLAYING)
+    try:
+        sample = source.get_by_name("sink").emit("pull-sample")
+        assert gst_sample_to_pixbuf(sample).get_width() > 0
+    finally:
+        source.set_state(Gst.State.NULL)
+    PY
+    runHook postInstallCheck
+  '';
 
   meta = {
     description = "GTK/GNOME application to use GnuPG for signing other peoples’ keys";

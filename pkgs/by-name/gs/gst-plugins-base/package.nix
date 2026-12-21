@@ -55,7 +55,8 @@ stdenv.mkDerivation (finalAttrs: {
   outputs = [
     "out"
     "dev"
-  ];
+  ]
+  ++ lib.optional stdenv.hostPlatform.isLinux "lib";
 
   separateDebugInfo = true;
 
@@ -170,7 +171,8 @@ stdenv.mkDerivation (finalAttrs: {
       cdparanoia = enableCdparanoia;
       drm = !stdenv.hostPlatform.isDarwin;
     }
-    ++ [ (lib.mesonOption "gl_winsys" (lib.concatStringsSep "," enabledGlWinSys)) ];
+    ++ [ (lib.mesonOption "gl_winsys" (lib.concatStringsSep "," enabledGlWinSys)) ]
+    ++ lib.optional (builtins.elem "lib" finalAttrs.outputs) "--datadir=${placeholder "lib"}/share";
 
   postPatch = ''
     patchShebangs \
@@ -186,6 +188,12 @@ stdenv.mkDerivation (finalAttrs: {
 
   preFixup = ''
     moveToOutput "lib/gstreamer-1.0/pkgconfig" "$dev"
+  ''
+  + lib.optionalString stdenv.hostPlatform.isLinux ''
+    # Linking a GStreamer library should not install the plugin collection.
+    moveToOutput "lib/gstreamer-1.0/libgst*.so" "$out"
+    substituteInPlace "$lib"/lib/pkgconfig/*.pc \
+      --replace-quiet 'pluginsdir=''${libdir}/gstreamer-1.0' "pluginsdir=$out/lib/gstreamer-1.0"
   '';
 
   passthru = {
@@ -213,6 +221,7 @@ stdenv.mkDerivation (finalAttrs: {
   };
 
   meta = {
+    outputsToInstall = [ "out" ] ++ lib.optional (builtins.elem "lib" finalAttrs.outputs) "lib";
     description = "Base GStreamer plug-ins and helper libraries";
     homepage = "https://gstreamer.freedesktop.org";
     license = lib.licenses.lgpl2Plus;

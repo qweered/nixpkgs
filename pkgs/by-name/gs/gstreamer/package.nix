@@ -15,6 +15,7 @@
   bash-completion,
   lib,
   testers,
+  callPackage,
   rustc,
   withRust ?
     lib.any (lib.meta.platformMatch stdenv.hostPlatform) rustc.targetPlatforms
@@ -144,6 +145,7 @@ stdenv.mkDerivation (finalAttrs: {
   passthru = {
     tests = {
       pkg-config = testers.testMetaPkgConfig finalAttrs.finalPackage;
+      elements = callPackage ./element-tests.nix { };
     };
     updateScript = directoryListingUpdater { odd-unstable = true; };
 

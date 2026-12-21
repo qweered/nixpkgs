@@ -121,7 +121,8 @@ stdenv.mkDerivation (finalAttrs: {
   outputs = [
     "out"
     "dev"
-  ];
+  ]
+  ++ lib.optional stdenv.hostPlatform.isLinux "lib";
 
   src = fetchurl {
     url = "https://gstreamer.freedesktop.org/src/gst-plugins-bad/gst-plugins-bad-${finalAttrs.version}.tar.xz";
@@ -412,6 +413,12 @@ stdenv.mkDerivation (finalAttrs: {
 
   preFixup = ''
     moveToOutput "lib/gstreamer-1.0/pkgconfig" "$dev"
+  ''
+  + lib.optionalString stdenv.hostPlatform.isLinux ''
+    # Linking a GStreamer library should not install the plugin collection.
+    moveToOutput "lib/gstreamer-1.0/libgst*.so" "$out"
+    substituteInPlace "$lib"/lib/pkgconfig/*.pc \
+      --replace-quiet 'pluginsdir=''${libdir}/gstreamer-1.0' "pluginsdir=$out/lib/gstreamer-1.0"
   '';
 
   passthru = {
@@ -431,6 +438,7 @@ stdenv.mkDerivation (finalAttrs: {
   };
 
   meta = {
+    outputsToInstall = [ "out" ] ++ lib.optional (builtins.elem "lib" finalAttrs.outputs) "lib";
     description = "GStreamer Bad Plugins";
     mainProgram = "gst-transcoder-1.0";
     homepage = "https://gstreamer.freedesktop.org";

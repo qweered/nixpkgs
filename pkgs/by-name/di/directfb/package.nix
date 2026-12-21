@@ -60,6 +60,15 @@ stdenv.mkDerivation (finalAttrs: {
   ];
 
   postPatch = ''
+    # C++17 requires the comparison operator of std::set to be const.
+    substituteInPlace src/core/TaskManager.h \
+      --replace-fail 'bool operator()( Task *t1, Task *t2 )' 'bool operator()( Task *t1, Task *t2 ) const'
+
+    # The X11 backend can read an uninitialized gfx_state pointer when
+    # repainting its first frame, before a graphics state has been created.
+    substituteInPlace src/gfx/util.cpp \
+      --replace-fail 'CoreGraphicsStateClient client;' 'CoreGraphicsStateClient client{};'
+
     # https://github.com/deniskropp/DirectFB/blob/master/src/core/Makefile.am#L15
     # BUILDTIME is embedded in the result
     # if switching to cmake then a similar substitution has to be done
