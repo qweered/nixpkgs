@@ -10,35 +10,42 @@
 #include <string.h>
 #include <strings.h>
 #include "lkc.h"
+#include "list.h"
+#if __has_include(<xalloc.h>)
+#include <xalloc.h>
+#endif
+
+#ifndef SYMBOL_TRANS
+#define SYMBOL_TRANS 0
+#endif
 
 extern int kconfig_main(int argc, char **argv);
 /* KCONFIG_WERROR was backported to some stable kernels. */
 extern bool conf_errors(void) __attribute__((weak));
 
 struct setting {
+	struct list_head link;
 	const char *name, *value;
 	struct symbol *sym;
 	bool optional, invalid;
 	struct menu *choice;
 };
 
-static struct setting *settings;
-static size_t nr_settings;
-static bool auto_modules, prefer_builtin;
+struct candidate {
+	struct list_head link;
+	struct symbol *sym;
+	bool selected;
+};
+
+static LIST_HEAD(settings);
+static LIST_HEAD(candidates);
+static size_t nr_requests;
+static bool prefer_builtin;
 
 static bool enabled(const char *name)
 {
 	const char *s = getenv(name);
 	return s && !strcmp(s, "1");
-}
-
-static bool transitional(struct symbol *sym)
-{
-#ifdef SYMBOL_TRANS
-	return sym->flags & SYMBOL_TRANS;
-#else
-	return false;
-#endif
 }
 
 /* The interactive setters check visibility immediately. Install user values
@@ -47,9 +54,7 @@ static bool override(struct symbol *s, const char *value)
 {
 	struct symbol_value *user = &s->def[S_DEF_USER];
 
-	switch (s->type) {
-	case S_BOOLEAN:
-	case S_TRISTATE:
+	if (s->type == S_BOOLEAN || s->type == S_TRISTATE) {
 		if (!strcmp(value, "y"))
 			user->tri = yes;
 		else if (!strcmp(value, "m") && s->type == S_TRISTATE)
@@ -58,24 +63,17 @@ static bool override(struct symbol *s, const char *value)
 			user->tri = no;
 		else
 			return false;
-		break;
-	case S_INT:
-	case S_HEX:
-	case S_STRING:
+	} else {
 		if (!sym_string_valid(s, value))
 			return false;
 		free(user->val);
 		if (s->type == S_HEX && strncasecmp(value, "0x", 2)) {
 			size_t len = strlen(value) + 3;
-			user->val = malloc(len);
-			if (!user->val)
-				err(1, "hex value");
+			user->val = xmalloc(len);
 			snprintf(user->val, len, "0x%s", value);
-		} else if (!(user->val = strdup(value)))
-			err(1, "strdup");
-		break;
-	default:
-		return false;
+		} else {
+			user->val = xstrdup(value);
+		}
 	}
 	s->flags |= SYMBOL_DEF_USER;
 	return true;
@@ -91,64 +89,43 @@ static void read_settings(const char *path)
 	if (!in)
 		err(1, "%s", path);
 	while (getline(&line, &size, in) >= 0) {
-		bool optional = line[0] == '?';
-		char *name = line + optional;
-		char *value = strchr(name, '\t');
-		struct symbol *sym;
+		struct setting *r = xcalloc(1, sizeof(*r));
+		char *value = strchr(line, '\t');
 
-		if (!value || value == name)
+		r->optional = line[0] == '?';
+		r->name = line + r->optional;
+		if (!value || value <= r->name)
 			errx(1, "invalid setting in %s", path);
 		*value++ = '\0';
 		value[strcspn(value, "\n")] = '\0';
-		sym = sym_find(name);
-		if (sym && (sym->type == S_UNKNOWN || (sym->flags & SYMBOL_CONST)))
-			sym = NULL;
-		if (nr_settings % 128 == 0) {
-			settings = realloc(settings, (nr_settings + 128) * sizeof(*settings));
-			if (!settings)
-				err(1, "settings");
+		r->value = value;
+		struct symbol *s = sym_find(r->name);
+		if (s && s->type != S_UNKNOWN && !(s->flags & SYMBOL_CONST)) {
+			r->sym = s;
+			r->invalid = !override(s, value);
+			s->def[S_DEF_DEF3].val = r; /* Reserved for frontends. */
 		}
-		settings[nr_settings++] = (struct setting){
-			name, value, sym, optional, false, NULL
-		};
-		/* Keep the line alive as storage for the setting. */
-		line = NULL;
+		list_add_tail(&r->link, &settings);
+		nr_requests++;
+		line = NULL; /* The setting owns this line. */
 		size = 0;
 	}
 	if (ferror(in))
 		err(1, "%s", path);
 	free(line);
 	fclose(in);
-
-	/* S_DEF_DEF3 is reserved by Kconfig for frontend use. Attach the
-	 * requests only once their array has stopped moving. */
-	for (size_t i = 0; i < nr_settings; i++) {
-		struct setting *r = &settings[i];
-		if (r->sym) {
-			r->sym->def[S_DEF_DEF3].val = r;
-			r->invalid = !override(r->sym, r->value);
-		}
-	}
 }
-
-struct candidate {
-	struct symbol *sym;
-	bool selected;
-};
-
-static struct candidate *candidates;
-static size_t count;
 
 /* Replace only defconfig requests for drivers. If MODULES is off, tristates
  * behave like booleans and their defconfig values must stay intact. */
-static void collect(struct menu *parent)
+static void collect(struct menu *parent, bool auto_modules)
 {
 	struct symbol *requested = NULL;
 
 	for (struct menu *m = parent->list; m; m = m->next) {
 		struct symbol *s = m->sym;
 		if (m->list)
-			collect(m);
+			collect(m, auto_modules);
 		if (!s)
 			continue;
 
@@ -167,29 +144,27 @@ static void collect(struct menu *parent)
 #endif
 		}
 
-		if (!auto_modules || s->type != S_TRISTATE || transitional(s) ||
+		if (!auto_modules || s->type != S_TRISTATE || (s->flags & SYMBOL_TRANS) ||
 		    sym_is_choice(s) || sym_is_choice_value(s) || r || (s->flags & SYMBOL_DEF3) ||
 		    (prefer_builtin && s->def[S_DEF_USER].tri == yes))
 			continue;
 		s->flags |= SYMBOL_DEF3; /* Symbols may appear in several menus. */
 		s->flags &= ~SYMBOL_DEF_USER;
 		s->def[S_DEF_USER].tri = no;
-		if (count % 256 == 0) {
-			candidates = realloc(candidates, (count + 256) * sizeof(*candidates));
-			if (!candidates)
-				err(1, "module candidates");
-		}
-		candidates[count++] = (struct candidate){s, false};
+		struct candidate *c = xcalloc(1, sizeof(*c));
+		c->sym = s;
+		list_add_tail(&c->link, &candidates);
+		nr_requests++;
 	}
 }
 
 /* Keep the defconfig choice when the requested replacement is invisible. */
 static bool choose_members(void)
 {
+	struct setting *r;
 	bool changed = false;
 
-	for (size_t i = 0; i < nr_settings; i++) {
-		struct setting *r = &settings[i];
+	list_for_each_entry(r, &settings, link) {
 		struct symbol *s = r->sym;
 		if (!r->choice)
 			continue;
@@ -211,12 +186,12 @@ static bool choose_members(void)
  * Only reconsider our own requests, never explicit or migrated settings. */
 static bool choose_modules(void)
 {
+	struct candidate *c;
 	bool changed = false;
 
-	for (size_t i = 0; i < count; i++)
-		sym_calc_value(candidates[i].sym);
-	for (size_t i = 0; i < count; i++) {
-		struct candidate *c = &candidates[i];
+	list_for_each_entry(c, &candidates, link)
+		sym_calc_value(c->sym);
+	list_for_each_entry(c, &candidates, link) {
 		struct symbol *s = c->sym;
 		if (sym_has_value(s) && !c->selected)
 			continue;
@@ -234,49 +209,47 @@ static bool choose_modules(void)
 		}
 		changed = true;
 	}
+	if (changed)
+		sym_clear_all_valid();
 	return changed;
 }
 
-static int check(void)
+/* Report every mismatch, including those allowed as warnings. */
+static bool check(const struct setting *r, bool ignore)
 {
-	bool failed = false;
-	bool ignore = enabled("ignoreConfigErrors");
+	struct symbol *s = r->sym;
+	bool warning = ignore || r->optional;
+	const char *level = warning ? "warning" : "error";
+	const char *actual;
 
-	for (size_t i = 0; i < nr_settings; i++) {
-		struct setting *r = &settings[i];
-		struct symbol *s = r->sym;
-		bool warning = r->optional || ignore;
-		const char *level = warning ? "warning" : "error";
-		const char *actual = NULL;
-
-		if (s && !r->invalid) {
-			/* Only the replacement for a transitional symbol is written. */
-			if (transitional(s))
-				continue;
-			sym_calc_value(s);
-			if (s->flags & SYMBOL_WRITE)
-				actual = sym_get_string_value(s);
-			if (!actual && (s->type == S_TRISTATE || s->type == S_BOOLEAN) &&
-			    !strcmp(r->value, "n"))
-				continue;
-			if (actual && !strcmp(actual, r->value))
-				continue;
-			if (actual && s->type == S_HEX && !strncmp(actual, "0x", 2) &&
-			    !strcmp(actual + 2, r->value))
-				continue;
-		}
-		if (r->invalid)
-			fprintf(stderr, "%s: invalid %s for %s: '%s'\n", level,
-				sym_type_name(s->type), r->name, r->value);
-		else if (actual)
-			fprintf(stderr, "%s: option not set correctly: %s (wanted '%s', got '%s')\n",
-				level, r->name, r->value, actual);
-		else
-			fprintf(stderr, "%s: unused option: %s (%s, wanted '%s')\n", level, r->name,
-				s ? "unmet dependencies" : "unknown symbol", r->value);
-		failed |= !warning;
+	if (!s) {
+		fprintf(stderr, "%s: unused option: %s (unknown symbol, wanted '%s')\n",
+			level, r->name, r->value);
+		return warning;
 	}
-	return failed;
+	if (r->invalid) {
+		fprintf(stderr, "%s: invalid %s for %s: '%s'\n", level,
+			sym_type_name(s->type), r->name, r->value);
+		return warning;
+	}
+	/* Only the replacement for a transitional symbol is written. */
+	if (s->flags & SYMBOL_TRANS)
+		return true;
+	sym_calc_value(s);
+	if (!(s->flags & SYMBOL_WRITE)) {
+		if ((s->type == S_TRISTATE || s->type == S_BOOLEAN) && !strcmp(r->value, "n"))
+			return true;
+		fprintf(stderr, "%s: unused option: %s (unmet dependencies, wanted '%s')\n",
+			level, r->name, r->value);
+		return warning;
+	}
+	actual = sym_get_string_value(s);
+	if (!strcmp(actual, r->value) ||
+	    (s->type == S_HEX && !strncmp(actual, "0x", 2) && !strcmp(actual + 2, r->value)))
+		return true;
+	fprintf(stderr, "%s: option not set correctly: %s (wanted '%s', got '%s')\n",
+		level, r->name, r->value, actual);
+	return warning;
 }
 
 int main(int argc, char **argv)
@@ -284,6 +257,9 @@ int main(int argc, char **argv)
 	const char *settings_path = getenv("NIXPKGS_SETTINGS");
 	int i = argc > 1 && !strcmp(argv[1], "-s") ? 2 : 1;
 	const char *seed;
+	struct setting *r;
+	bool ignore, failed = false;
+	size_t passes = 0;
 
 	if (!settings_path || argc != i + 2 || strcmp(conf_get_configname(), ".config"))
 		return kconfig_main(argc, argv);
@@ -299,22 +275,20 @@ int main(int argc, char **argv)
 		errx(1, "could not read %s", seed);
 	read_settings(settings_path);
 	sym_calc_value(modules_sym);
-	auto_modules = enabled("AUTO_MODULES") && sym_get_tristate_value(modules_sym) == yes;
 	prefer_builtin = enabled("PREFER_BUILTIN");
-	collect(&rootmenu);
+	collect(&rootmenu, enabled("AUTO_MODULES") && sym_get_tristate_value(modules_sym) == yes);
 	sym_clear_all_valid();
 
-	for (size_t pass = 0;; pass++) {
-		if (pass > count + nr_settings + 1)
+	/* Settle automatic modules before choosing newly visible members. */
+	while (choose_modules() || choose_members()) {
+		if (++passes > nr_requests + 1)
 			errx(1, "kernel configuration did not converge");
-		if (choose_modules()) {
-			sym_clear_all_valid();
-			continue;
-		}
-		if (!choose_members())
-			break;
 	}
-	if (check() || conf_write(NULL))
+
+	ignore = enabled("ignoreConfigErrors");
+	list_for_each_entry(r, &settings, link)
+		failed |= !check(r, ignore);
+	if (failed || conf_write(NULL))
 		return 1;
 	FILE *done = fopen(".nixpkgs-configured", "w");
 	if (!done || fclose(done))
