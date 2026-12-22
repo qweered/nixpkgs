@@ -122,9 +122,8 @@ in
         LOCALVERSION
       '';
       description = ''
-        The result of converting the structured kernel configuration in settings
-        to an intermediate string that can be parsed by generate-config.pl to
-        answer the kernel `make defconfig`.
+        The structured kernel settings rendered in the legacy `extraConfig`
+        format. The kernel builder consumes `settings` directly.
       '';
     };
 

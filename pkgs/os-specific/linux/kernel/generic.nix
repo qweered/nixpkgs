@@ -2,8 +2,6 @@
   buildPackages,
   pkgsBuildBuild,
   callPackage,
-  writeText,
-  perl,
   bison ? null,
   flex ? null,
   gmp ? null,
@@ -43,17 +41,16 @@ lib.makeOverridable (
       else
         "defconfig",
 
-    # Legacy overrides to the intermediate kernel config, as string
+    # Legacy line-based kernel configuration overrides.
     extraConfig ? "",
 
     # Additional make flags passed to kbuild
     extraMakeFlags ? [ ],
 
-    # enables the options in ./common-config.nix and lib/systems/platform.nix;
-    # if `false` then only `structuredExtraConfig` is used
-    enableCommonConfig ? true
+    # Include the common settings from ./common-config.nix.
+    enableCommonConfig ? true,
 
-    , # kernel intermediate config overrides, as a set
+    # Kernel configuration overrides, keyed by symbol without CONFIG_.
     structuredExtraConfig ? { },
 
     # The version number used for the module directory
@@ -122,10 +119,36 @@ lib.makeOverridable (
       features = kernelFeatures; # Ensure we know of all extra patches, etc.
     };
 
-    intermediateNixConfig =
-      configfile.moduleStructuredConfig.intermediateNixConfig
-      # extra config in legacy string format
-      + extraConfig;
+    parseExtraConfig =
+      source: value:
+      if value == "" then { } else import ./parse-extra-config.nix { inherit lib; } source value;
+
+    # Legacy settings override structured ones, with later patches taking precedence.
+    settings = lib.mergeAttrsList (
+      [
+        (lib.mapAttrs (_: item: {
+          value = if item.freeform != null then item.freeform else item.tristate;
+          inherit (item) optional;
+        }) configfile.structuredConfig)
+        (parseExtraConfig "buildLinux" extraConfig)
+      ]
+      ++ map (
+        p: parseExtraConfig "kernel patch '${p.name or "<unnamed>"}'" (p.extraConfig or "")
+      ) kernelPatches
+    );
+
+    renderSetting =
+      name: item:
+      if item.value == null then
+        ""
+      else if
+        builtins.match "[A-Za-z0-9_]+" name == null
+        || lib.hasInfix "\n" item.value
+        || lib.hasInfix "\r" item.value
+      then
+        throw "invalid kernel setting: ${name}"
+      else
+        "${lib.optionalString item.optional "?"}${name}\t${item.value}\n";
 
     structuredConfigFromPatches = map (
       {
@@ -144,102 +167,75 @@ lib.makeOverridable (
         }
     ) kernelPatches;
 
-    # appends kernel patches extraConfig
-    kernelConfigFun =
-      baseConfigStr:
-      let
-        configFromPatches = map (
-          {
-            extraConfig ? "",
-            ...
-          }:
-          extraConfig
-        ) kernelPatches;
-      in
-      lib.concatStringsSep "\n" ([ baseConfigStr ] ++ configFromPatches);
-
-    withRust = ((configfile.moduleStructuredConfig.settings.RUST or { }).tristate or null) == "y";
+    withRust = (settings.RUST.value or "n") == "y";
 
     configfile = stdenv.mkDerivation {
-      inherit
-        autoModules
-        preferBuiltin
-        kernelArch
-        extraMakeFlags
-        ;
       pname = "linux-config";
       inherit version;
-
-      generateConfig = ./generate-config.pl;
-
-      inherit (kernel) depsBuildBuild nativeBuildInputs;
-
-      env = {
-        RUST_LIB_SRC = lib.optionalString withRust rustPlatform.rustLibSrc;
-        inherit ignoreConfigErrors;
-      };
-
-      makeFlags = import ./common-flags.nix {
-        inherit
-          lib
-          stdenv
-          buildPackages
-          extraMakeFlags
-          ;
-      };
+      inherit (kernel)
+        src
+        patches
+        depsBuildBuild
+        nativeBuildInputs
+        ;
 
       postPatch = kernel.postPatch + ''
-        # Patch kconfig to print "###" after every question so that
-        # generate-config.pl from the generic builder can answer them.
-        sed -e '/fflush(stdout);/i\printf("###");' -i scripts/kconfig/conf.c
+        cp ${./nixconf.c} scripts/kconfig/nixconf.c
       '';
 
-      inherit (kernel) src patches;
+      env = {
+        inherit ignoreConfigErrors;
+        AUTO_MODULES = autoModules;
+        PREFER_BUILTIN = preferBuiltin;
+        RUST_LIB_SRC = lib.optionalString withRust rustPlatform.rustLibSrc;
+      };
 
-      buildPhase =
-        let
-          # e.g. "defconfig"
-          kernelBaseConfig = defconfig;
-          kernelIntermediateConfig = writeText "kernel-intermediate-config" (
-            kernelConfigFun intermediateNixConfig
-          );
-        in
-        ''
-          export buildRoot="''${buildRoot:-build}"
+      settings = lib.concatStrings (lib.mapAttrsToList renderSetting settings);
 
-          # Get a basic config file for later refinement with $generateConfig.
-          make "''${makeFlags[@]}" \
-              -C . O="$buildRoot" ${kernelBaseConfig} \
-              ARCH=$kernelArch CROSS_COMPILE=${stdenv.cc.targetPrefix} \
+      makeFlags =
+        (import ./common-flags.nix {
+          inherit
+            lib
+            stdenv
+            buildPackages
+            extraMakeFlags
+            ;
+        })
+        ++ [
+          # Link the Nixpkgs frontend alongside stock conf for generated targets.
+          "conf-objs=nixconf.o conf.o $(common-objs)"
+          # Renaming main removes its exemption from -Wmissing-prototypes.
+          "HOSTCFLAGS_conf.o=-Dmain=kconfig_main -Wno-missing-prototypes"
+          "O=$(buildRoot)"
+          "ARCH=${kernelArch}"
+        ];
+      buildFlags = [ defconfig ];
+      preBuild = ''
+        export buildRoot="''${buildRoot:-build}"
+        export NIXPKGS_SETTINGS="$NIX_BUILD_TOP/kernel-settings"
+        printf '%s' "$settings" > "$NIXPKGS_SETTINGS"
+      '';
 
-          # Create the config file.
-          echo "generating kernel configuration..."
-          ln -s "${kernelIntermediateConfig}" "$buildRoot/kernel-config"
-          DEBUG=1 ARCH=$kernelArch CROSS_COMPILE=${stdenv.cc.targetPrefix} \
-            KERNEL_CONFIG="$buildRoot/kernel-config" AUTO_MODULES=$autoModules \
-            PREFER_BUILTIN=$preferBuiltin BUILD_ROOT="$buildRoot" SRC=. MAKE_FLAGS="''${makeFlags[*]@Q}" \
-            perl -w $generateConfig
-        ''
-        + lib.optionalString stdenv.cc.isClang ''
-          if ! grep -Fq CONFIG_CC_IS_CLANG=y $buildRoot/.config; then
-            echo "Kernel config didn't recognize the clang compiler?"
+      requiredToolchain =
+        lib.optional stdenv.cc.isClang "CC_IS_CLANG"
+        ++ lib.optional stdenv.cc.bintools.isLLVM "LD_IS_LLD"
+        ++ lib.optional withRust "RUST_IS_AVAILABLE";
+
+      postBuild = ''
+        # tinyconfig runs olddefconfig itself. Targets like allnoconfig still need it.
+        if [[ ! -e "$buildRoot/.nixpkgs-configured" ]]; then
+          make SHELL="$SHELL" "''${makeFlags[@]}" olddefconfig
+        fi
+        test -f "$buildRoot/.nixpkgs-configured"
+        for symbol in "''${requiredToolchain[@]}"; do
+          grep -Fxq "CONFIG_$symbol=y" "$buildRoot/.config" || {
+            echo "Kernel toolchain check failed: expected CONFIG_$symbol=y" >&2
             exit 1
-          fi
-        ''
-        + lib.optionalString stdenv.cc.bintools.isLLVM ''
-          if ! grep -Fq CONFIG_LD_IS_LLD=y $buildRoot/.config; then
-            echo "Kernel config didn't recognize the LLVM linker?"
-            exit 1
-          fi
-        ''
-        + lib.optionalString withRust ''
-          if ! grep -Fq CONFIG_RUST_IS_AVAILABLE=y $buildRoot/.config; then
-            echo "Kernel config didn't find Rust toolchain?"
-            exit 1
-          fi
-        '';
+          }
+        done
+      '';
 
-      installPhase = "mv $buildRoot/.config $out";
+      installPhase = ''mv "$buildRoot/.config" "$out"'';
 
       enableParallelBuilding = true;
 
