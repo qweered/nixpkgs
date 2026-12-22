@@ -117,21 +117,17 @@ lib.makeOverridable (
         value != ""
       ) "`extraConfig` in ${source} is deprecated. Use `structuredExtraConfig` instead." value;
 
+    checkConfigName =
+      attrs:
+      lib.assertMsg (!(attrs ? extraStructuredConfig))
+        "The Linux kernel no longer accepts `extraStructuredConfig`. Use `structuredExtraConfig` instead.";
+
     structuredConfigFromPatches = map (
+      patch:
+      assert checkConfigName patch;
       {
-        structuredExtraConfig ? { },
-        ...
-      }@args:
-      if args ? extraStructuredConfig then
-        throw ''
-          Passing `extraStructuredConfig` to the Linux kernel (e.g.
-          via `boot.kernelPatches` in NixOS) is not supported anymore. Use
-          `structuredExtraConfig` instead.
-        ''
-      else
-        {
-          settings = structuredExtraConfig;
-        }
+        settings = patch.structuredExtraConfig or { };
+      }
     ) kernelPatches;
 
     withRust = ((configfile.moduleStructuredConfig.settings.RUST or { }).tristate or null) == "y";
@@ -259,6 +255,7 @@ lib.makeOverridable (
     );
 
   in
+  assert checkConfigName args;
   kernel.overrideAttrs (
     finalAttrs: previousAttrs: {
 

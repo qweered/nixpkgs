@@ -32,7 +32,27 @@ let
     { NIXOS_FAKE_USB_DEBUG = lib.kernel.option lib.kernel.yes; }
   ];
 
+  acceptsConfig =
+    args: (builtins.tryEval (lts_kernel.override args).configfile.structuredConfig).success;
+
   failures = lib.runTests {
+    testRejectExtraStructuredConfig = {
+      expr = acceptsConfig { extraStructuredConfig = { }; };
+      expected = false;
+    };
+
+    testRejectPatchExtraStructuredConfig = {
+      expr = acceptsConfig {
+        kernelPatches = [
+          {
+            patch = null;
+            extraStructuredConfig = { };
+          }
+        ];
+      };
+      expected = false;
+    };
+
     testEasy = {
       expr = (getConfig { NIXOS_FAKE_USB_DEBUG = lib.kernel.yes; }).NIXOS_FAKE_USB_DEBUG;
       expected = {
