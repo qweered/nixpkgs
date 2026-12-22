@@ -379,6 +379,11 @@ lib.makeOverridable (
             in
             {
               inherit versionDoesNotDependOnPatchesEtc;
+              generateConfig = configfile.overrideAttrs (prev: {
+                postBuild = prev.postBuild + ''
+                  bash ${./test-generate-config.sh} "$buildRoot/scripts/kconfig/conf"
+                '';
+              });
               testsForKernel = nixosTests.kernel-generic.passthru.testsForKernel overridableKernel;
               # Disabled by default, because the infinite recursion is hard to understand. The other test's error is better and produces a shorter trace.
               # inherit versionDoesNotDependOnPatchesEtcNixOS;
