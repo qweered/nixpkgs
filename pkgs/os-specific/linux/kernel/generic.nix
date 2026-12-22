@@ -205,10 +205,6 @@ lib.makeOverridable (
 
       passthru = rec {
         module = import ../../../../nixos/modules/system/boot/kernel_config.nix;
-        # used also in apache
-        # { modules = [ { options = res.options; config = svc.config or svc; } ];
-        #   check = false;
-        # The result is a set of two attributes
         moduleStructuredConfig =
           (lib.evalModules {
             modules = [

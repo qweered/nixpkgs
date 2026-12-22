@@ -50,63 +50,14 @@ let
     };
   };
 
-  mkValue =
-    with lib;
-    val:
+  # Keep the legacy text representation for callers of intermediateNixConfig.
+  mkConfigLine =
+    key: item:
     let
-      isNumber =
-        c:
-        elem c [
-          "0"
-          "1"
-          "2"
-          "3"
-          "4"
-          "5"
-          "6"
-          "7"
-          "8"
-          "9"
-        ];
-
+      val = if item.freeform != null then item.freeform else item.tristate;
     in
-    if val == "y" || val == "m" || val == "n" then
-      val
-    else if all isNumber (stringToCharacters val) then
-      val
-    else if substring 0 2 val == "0x" then
-      val
-    else
-      val; # FIXME: fix quoting one day
-
-  # generate nix intermediate kernel config file of the form
-  #
-  #       VIRTIO_MMIO m
-  #       VIRTIO_BLK y
-  #       VIRTIO_CONSOLE n
-  #       NET_9P_VIRTIO? y
-  #       LOCALVERSION
-  #
-  # A line without a value means an empty string.
-  #
-  # Borrowed from copumpkin https://github.com/NixOS/nixpkgs/pull/12158
-  # returns a string, expr should be an attribute set
-  # Use mkValuePreprocess to preprocess option values, aka mark 'modules' as 'yes' or vice-versa
-  # use the identity if you don't want to override the configured values
-  generateNixKConf =
-    exprs:
-    let
-      mkConfigLine =
-        key: item:
-        let
-          val = if item.freeform != null then item.freeform else item.tristate;
-        in
-        optionalString (val != null)
-          "${key}${optionalString item.optional "?"}${optionalString (val != "") " ${mkValue val}"}\n";
-
-      mkConf = cfg: concatStrings (mapAttrsToList mkConfigLine cfg);
-    in
-    mkConf exprs;
+    optionalString (val != null)
+      "${key}${optionalString item.optional "?"}${optionalString (val != "") " ${val}"}\n";
 
 in
 {
@@ -143,6 +94,6 @@ in
   };
 
   config = {
-    intermediateNixConfig = generateNixKConf config.settings;
+    intermediateNixConfig = concatStrings (mapAttrsToList mkConfigLine config.settings);
   };
 }
