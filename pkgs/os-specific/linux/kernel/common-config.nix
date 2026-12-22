@@ -170,6 +170,7 @@ let
       SATA_MOBILE_LPM_POLICY = freeform "3";
 
       # GPIO power management
+      POWER_RESET = option yes;
       POWER_RESET_GPIO = option yes;
       POWER_RESET_GPIO_RESTART = option yes;
 
