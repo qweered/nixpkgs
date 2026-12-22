@@ -8,11 +8,20 @@ Most kernels packaged in Nixpkgs are built that way, and it will also generate k
 [`pkgs.linuxManualConfig`](https://github.com/NixOS/nixpkgs/blob/d77bda728d5041c1294a68fb25c79e2d161f62b9/pkgs/os-specific/linux/kernel/build.nix) requires a complete configuration to be passed.
 It has fewer additional features than `pkgs.buildLinux`, which provides common configuration values and exposes the `features` attribute, as explained below.
 
-Both functions have an argument `kernelPatches` which should be a list of `{name, patch, extraConfig}` attribute sets, where `name` is the name of the patch (which is included in the kernel’s `meta.description` attribute), `patch` is the patch itself (possibly compressed), and `extraConfig` (optional) is a string specifying extra options to be concatenated to the kernel configuration file (`.config`).
+Both functions accept `kernelPatches`, a list of attribute sets with a `name` and a possibly compressed `patch`.
+The kernel’s `meta.description` includes the patch names.
+With `pkgs.buildLinux`, each entry can also supply `structuredExtraConfig`. Set `patch = null;` for configuration-only changes.
 
 The kernel derivation created with `pkgs.buildLinux` exports an attribute `features` specifying whether optional functionality is or isn’t enabled. This is used in NixOS to implement kernel-specific behaviour.
 
 If you are using a kernel packaged in Nixpkgs, you can customize it by overriding its arguments. For details on how each argument affects the generated kernel, refer to [the `pkgs.buildLinux` source code](https://github.com/NixOS/nixpkgs/blob/d77bda728d5041c1294a68fb25c79e2d161f62b9/pkgs/os-specific/linux/kernel/generic.nix).
+
+`pkgs.buildLinux` applies your settings to the architecture’s defconfig before Kconfig resolves dependent defaults.
+Use `structuredExtraConfig` to preserve whitespace and literal `#` characters in string values.
+Legacy `extraConfig` lines override structured settings, with later patches taking precedence.
+With `autoModules = true`, the builder requests modules where possible. Set `preferBuiltin = true` to keep built-in defaults.
+Explicit settings take precedence over automatic module selection. Kconfig still enforces dependencies.
+If Kconfig omits a known boolean or tristate because its dependencies are disabled, this satisfies a request for `lib.kernel.no`.
 
 :::{.example #ex-overriding-kernel-derivation}
 
@@ -24,7 +33,6 @@ Assuming you are using the kernel from `pkgs.linux_latest`:
 pkgs.linux_latest.override {
   ignoreConfigErrors = true;
   autoModules = false;
-  kernelPreferBuiltin = true;
   structuredExtraConfig = with lib.kernel; {
     DEBUG_KERNEL = yes;
     FRAME_POINTER = yes;
@@ -107,6 +115,20 @@ $ make -C $dev/lib/modules/*/build M=$(pwd)/drivers/net/ethernet/mellanox module
 :::
 
 ## Maintainer information {#sec-linux-kernel-maintainer-information}
+
+### Testing configuration generation
+
+Kbuild links the Nixpkgs C frontend (`pkgs/os-specific/linux/kernel/nixconf.c`) with the kernel’s own Kconfig implementation.
+It reads the defconfig, applies overrides in memory and checks the resulting values.
+Temporary configurations such as MIPS board probes use the kernel’s original `conf` entry point.
+The frontend depends on internal Kconfig interfaces. When updating a kernel or using a vendor tree, test configuration generation independently of compilation.
+
+```ShellSession
+$ nix-build -A linux_latest.tests.generateConfig
+```
+
+This generates the kernel configuration and runs regression tests against the same Kconfig binary.
+Use `linux_latest.configfile` to generate just the configuration.
 
 ### Updating kernels {#sec-linux-updates}
 
