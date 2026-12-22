@@ -33,6 +33,55 @@ let
   ];
 
   failures = lib.runTests {
+    testGeneratorInput = {
+      expr =
+        (lts_kernel.override {
+          enableCommonConfig = false;
+          structuredExtraConfig = with lib.kernel; {
+            EMPTY = freeform "";
+            OFF = no;
+            SKIP = unset;
+            TEXT = option (freeform "  a # b\t ");
+          };
+        }).configfile.settings;
+      expected = "EMPTY\t\nOFF\tn\n?TEXT\t  a # b\t \n";
+    };
+
+    testGeneratorInvalidLine = {
+      expr =
+        (builtins.tryEval
+          (lts_kernel.override {
+            enableCommonConfig = false;
+            structuredExtraConfig.TEXT = lib.kernel.freeform "x\nCONFIG_OTHER=y";
+          }).configfile.settings
+        ).success;
+      expected = false;
+    };
+
+    testLegacySettings = {
+      expr = import ../os-specific/linux/kernel/parse-extra-config.nix {
+        inherit lib;
+      } "test" "TEXT one\nTEXT? two words # comment\nEMPTY\n";
+      expected = {
+        TEXT = {
+          optional = true;
+          value = "two words";
+        };
+        EMPTY = {
+          optional = false;
+          value = "";
+        };
+      };
+    };
+
+    testInvalidLegacySetting = {
+      expr =
+        (builtins.tryEval (
+          import ../os-specific/linux/kernel/parse-extra-config.nix { inherit lib; } "test" "BAD=value"
+        )).success;
+      expected = false;
+    };
+
     testEasy = {
       expr = (getConfig { NIXOS_FAKE_USB_DEBUG = lib.kernel.yes; }).NIXOS_FAKE_USB_DEBUG;
       expected = {

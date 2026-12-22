@@ -111,11 +111,41 @@ lib.makeOverridable (
       features = kernelFeatures; # Ensure we know of all extra patches, etc.
     };
 
-    warnExtraConfig =
+    parseExtraConfig =
       source: value:
-      lib.warnIf (
-        value != ""
-      ) "`extraConfig` in ${source} is deprecated. Use `structuredExtraConfig` instead." value;
+      if value == "" then
+        { }
+      else
+        lib.warn "`extraConfig` in ${source} is deprecated. Use `structuredExtraConfig` instead." (
+          import ./parse-extra-config.nix { inherit lib; } source value
+        );
+
+    # Legacy settings override structured ones, with later patches taking precedence.
+    settings = lib.mergeAttrsList (
+      [
+        (lib.mapAttrs (_: item: {
+          value = if item.freeform != null then item.freeform else item.tristate;
+          inherit (item) optional;
+        }) configfile.structuredConfig)
+        (parseExtraConfig "buildLinux" extraConfig)
+      ]
+      ++ map (
+        p: parseExtraConfig "kernel patch '${p.name or "<unnamed>"}'" (p.extraConfig or "")
+      ) kernelPatches
+    );
+
+    renderSetting =
+      name: item:
+      if item.value == null then
+        ""
+      else if
+        builtins.match "[A-Za-z0-9_]+" name == null
+        || lib.hasInfix "\n" item.value
+        || lib.hasInfix "\r" item.value
+      then
+        throw "invalid kernel setting: ${name}"
+      else
+        "${lib.optionalString item.optional "?"}${name}\t${item.value}\n";
 
     structuredConfigFromPatches = map (
       {
@@ -141,33 +171,28 @@ lib.makeOverridable (
       inherit version;
       inherit (kernel) src depsBuildBuild;
       nativeBuildInputs = kernel.configBuildInputs;
-      patches =
-        kernel.commonPatches
-        ++ [ ./nixpkgs-config.patch ]
-        ++ lib.optional (lib.versionOlder version "6.11") ./kconfig-choice-fallback.patch;
-      postPatch = "patchShebangs scripts";
+      patches = kernel.commonPatches;
+      postPatch = ''
+        patchShebangs scripts
+        cp ${./nixconf.c} scripts/kconfig/nixconf.c
+      '';
 
       env = {
         inherit ignoreConfigErrors;
         AUTO_MODULES = autoModules;
         PREFER_BUILTIN = preferBuiltin;
         inherit (kernel.env) RUST_LIB_SRC;
-        NIXPKGS_GENERATOR = "${./generate-config.py}";
       };
 
-      # Pass the settings through NIX_ATTRS_JSON_FILE without another derivation.
-      settings = configfile.structuredConfig;
-      extraConfig = lib.concatStringsSep "\n" (
-        [ (warnExtraConfig "buildLinux" extraConfig) ]
-        ++ map (
-          p: warnExtraConfig "kernel patch '${p.name or "<unnamed>"}'" (p.extraConfig or "")
-        ) kernelPatches
-      );
+      settings = lib.concatStrings (lib.mapAttrsToList renderSetting settings);
 
       makeFlags =
         kernel.toolchainFlags
         ++ extraMakeFlags
         ++ [
+          # Link the Nixpkgs frontend alongside stock conf for generated targets.
+          "conf-objs=nixconf.o conf.o $(common-objs)"
+          "HOSTCFLAGS_conf.o=-Dmain=kconfig_main"
           "O=$(buildRoot)"
           "ARCH=${kernelArch}"
           "CROSS_COMPILE=${stdenv.cc.targetPrefix}"
@@ -175,6 +200,8 @@ lib.makeOverridable (
       buildFlags = [ defconfig ];
       preBuild = ''
         export buildRoot="''${buildRoot:-build}"
+        export NIXPKGS_SETTINGS="$NIX_BUILD_TOP/kernel-settings"
+        printf '%s' "$settings" > "$NIXPKGS_SETTINGS"
       '';
 
       requiredToolchain =
@@ -184,10 +211,10 @@ lib.makeOverridable (
 
       postBuild = ''
         # tinyconfig runs olddefconfig itself. Targets like allnoconfig still need it.
-        if [[ ! -e "$buildRoot/.nixpkgs-symbols" ]]; then
+        if [[ ! -e "$buildRoot/.nixpkgs-config" ]]; then
           make SHELL="$SHELL" "''${makeFlags[@]}" olddefconfig
         fi
-        (cd "$buildRoot" && python3 "$NIXPKGS_GENERATOR" check)
+        test -f "$buildRoot/.nixpkgs-config"
         for symbol in "''${requiredToolchain[@]}"; do
           grep -Fxq "CONFIG_$symbol=y" "$buildRoot/.config" || {
             echo "Kernel toolchain check failed: expected CONFIG_$symbol=y" >&2
@@ -342,7 +369,7 @@ lib.makeOverridable (
               inherit versionDoesNotDependOnPatchesEtc;
               generateConfig = configfile.overrideAttrs (prev: {
                 postBuild = prev.postBuild + ''
-                  KCONFIG_CONF="$buildRoot/scripts/kconfig/conf" python3 ${./test-generate-config.py}
+                  bash ${./test-generate-config.sh} "$buildRoot/scripts/kconfig/conf"
                 '';
               });
               testsForKernel = nixosTests.kernel-generic.passthru.testsForKernel overridableKernel;

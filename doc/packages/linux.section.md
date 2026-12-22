@@ -124,6 +124,22 @@ $ make -C $dev/lib/modules/*/build M=$(pwd)/drivers/net/ethernet/mellanox module
 
 ## Maintainer information {#sec-linux-kernel-maintainer-information}
 
+### Testing configuration generation {#sec-linux-kernel-config-tests}
+
+When generating a configuration, `buildLinux` links the Nixpkgs frontend
+(`pkgs/os-specific/linux/kernel/nixconf.c`) into the kernel's `conf` tool.
+It handles defconfigs and the final `olddefconfig` step. Other modes and
+intermediate configuration files use the upstream entry point.
+The frontend depends on the kernel's internal Kconfig interfaces.
+When updating a kernel, test those interfaces and generate its configuration
+without compiling the full kernel by running
+
+```ShellSession
+$ nix build -f . linux_latest.tests.generateConfig
+```
+
+Replace `linux_latest` with the kernel attribute you are updating.
+
 ### Updating kernels {#sec-linux-updates}
 
 Updating all kernels can be done with the following script:
