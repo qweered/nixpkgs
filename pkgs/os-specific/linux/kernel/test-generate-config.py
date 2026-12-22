@@ -44,13 +44,12 @@ ADDR hex 0
     def write(self, name, text):
         (self.root / name).write_text(text)
 
-    def settings(self, extra="", **values):
+    def settings(self, optional=(), **values):
         settings = {
-            key: {"freeform": value, "optional": False} for key, value in values.items()
+            key: {"value": value, "optional": key in optional}
+            for key, value in values.items()
         }
-        self.write(
-            "settings.json", json.dumps({"settings": settings, "extraConfig": extra})
-        )
+        self.write("settings.json", json.dumps({"settings": settings}))
 
     def run_generator(self, mode, success=True):
         result = subprocess.run(
@@ -79,7 +78,14 @@ ADDR hex 0
                 self.run_generator("check")
 
     def test_validation(self):
-        self.settings("DRIVER n\nMISSING n\nOPTIONAL? y\nSIZE 1\nTEXT value\n")
+        self.settings(
+            optional=["OPTIONAL"],
+            DRIVER="n",
+            MISSING="n",
+            OPTIONAL="y",
+            SIZE="1",
+            TEXT="value",
+        )
         self.write(".config", 'CONFIG_SIZE=0\nCONFIG_TEXT=""\n')
         errors = self.run_generator("check", success=False)
         self.assertNotIn("DRIVER", errors)
@@ -90,22 +96,20 @@ ADDR hex 0
         self.env["ignoreConfigErrors"] = "1"
         self.assertNotIn("error:", self.run_generator("check"))
 
-    def test_legacy_overrides(self):
-        self.settings("TEXT one\nTEXT two words # comment\nADDR ff", TEXT="original")
+    def test_hex(self):
+        self.settings(ADDR="ff")
         config = self.merge()
-        self.assertEqual(config, 'CONFIG_TEXT="two words"\nCONFIG_ADDR=0xff\n')
+        self.assertEqual(config, "CONFIG_ADDR=0xff\n")
         self.write(".config", config)
         self.run_generator("check")
-        self.settings("TEXT? ok\nBAD=value")
-        self.assertIn("line 2", self.run_generator("merge", success=False))
 
     def test_choices(self):
         self.write("defconfig", "CONFIG_FIRST=y\nCONFIG_OTHER=y\n")
-        self.settings("SECOND y")
+        self.settings(SECOND="y")
         self.assertEqual(
             self.merge(), "CONFIG_FIRST=y\nCONFIG_OTHER=y\nCONFIG_SECOND=y\n"
         )
-        self.settings("FIRST y\nSECOND y")
+        self.settings(FIRST="y", SECOND="y")
         self.assertIn("FIRST and SECOND", self.run_generator("merge", success=False))
 
     def test_modules(self):
@@ -117,7 +121,7 @@ ADDR hex 0
         self.env.update(PREFER_BUILTIN="", AUTO_MODULES="")
         self.assertEqual(self.merge(), seed)
         self.env["AUTO_MODULES"] = "1"
-        self.settings("DRIVER n")
+        self.settings(DRIVER="n")
         self.assertIn("CONFIG_DRIVER=n", self.merge())
         self.settings()
         self.write("defconfig", "CONFIG_DRIVER=y\n")
@@ -182,12 +186,12 @@ config SMP
 """,
         )
         seed = "CONFIG_IDLE=y\n# CONFIG_FULL is not set\n"
-        self.settings("FULL? y")
+        self.settings(optional=["FULL"], FULL="y")
         self.assertIn("CONFIG_IDLE=y", self.run_kconfig(seed))
         self.assertIn("unmet dependencies", self.run_generator("check"))
         self.settings(FULL="y", SMP="y")
         self.assertIn("CONFIG_FULL=y", self.run_kconfig(seed))
-        self.settings("FULL? y", IDLE="n")
+        self.settings(optional=["FULL"], FULL="y", IDLE="n")
         self.assertIn("CONFIG_PERIODIC=y", self.run_kconfig(seed))
 
     @unittest.skipUnless("KCONFIG_CONF" in os.environ, "requires patched Kconfig")
@@ -220,22 +224,22 @@ config NEW_TEXT
         )
         self.assertNotIn("CONFIG_DRIVER=m", self.run_kconfig(""))
         self.assertIn("CONFIG_DRIVER=m", self.run_kconfig("CONFIG_OLD_NAME=m\n"))
-        self.settings("OLD_NAME m", OLD_TEXT="legacy # value")
+        self.settings(OLD_NAME="m", OLD_TEXT="legacy # value")
         config = self.run_kconfig("# CONFIG_OLD_NAME is not set\n")
         self.assertIn("CONFIG_DRIVER=m", config)
         self.assertIn('CONFIG_NEW_TEXT="legacy # value"', config)
         self.assertFalse(any("CONFIG_OLD_" in line for line in config))
-        self.settings("OLD_TEXT legacy", OLD_NAME="n", NEW_TEXT="current")
+        self.settings(OLD_TEXT="legacy", OLD_NAME="n", NEW_TEXT="current")
         config = self.run_kconfig("CONFIG_OLD_NAME=m\n")
         self.assertNotIn("CONFIG_DRIVER=m", config)
         self.assertIn("# CONFIG_NEW_NAME is not set", config)
         self.assertIn('CONFIG_NEW_TEXT="current"', config)
-        self.settings("OLD_NAME? y")
+        self.settings(optional=["OLD_NAME"], OLD_NAME="y")
         self.assertIn("CONFIG_NEW_NAME=y", self.run_kconfig(""))
 
     def test_invalid_transitional_value(self):
         self.write(".nixpkgs-symbols", "OLD bool 0 transitional\n")
-        self.settings("OLD m")
+        self.settings(OLD="m")
         self.write(".config", "")
         self.assertIn("invalid bool", self.run_generator("check", success=False))
 
@@ -265,7 +269,7 @@ config TEXT
     default "not empty"
 """,
         )
-        self.settings("ENABLE y", TEXT="")
+        self.settings(ENABLE="y", TEXT="")
         config = self.run_kconfig("")
         self.assertIn("CONFIG_FOLLOW_ENABLE=y", config)
         self.assertIn("CONFIG_FOLLOW=y", config)

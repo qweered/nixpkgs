@@ -111,11 +111,22 @@ lib.makeOverridable (
       features = kernelFeatures; # Ensure we know of all extra patches, etc.
     };
 
-    warnExtraConfig =
-      source: value:
-      lib.warnIf (
-        value != ""
-      ) "`extraConfig` in ${source} is deprecated. Use `structuredExtraConfig` instead." value;
+    parseExtraConfig =
+      source: text:
+      if text == "" then
+        { }
+      else
+        lib.warn "`extraConfig` in ${source} is deprecated. Use `structuredExtraConfig` instead." (
+          import ./parse-extra-config.nix { inherit lib; } source text
+        );
+
+    # Legacy settings override structured ones, with later patches taking precedence.
+    legacySettings = lib.mergeAttrsList (
+      [ (parseExtraConfig "buildLinux" extraConfig) ]
+      ++ map (
+        p: parseExtraConfig "kernel patch '${p.name or "<unnamed>"}'" (p.extraConfig or "")
+      ) kernelPatches
+    );
 
     checkConfigName =
       attrs:
@@ -130,7 +141,8 @@ lib.makeOverridable (
       }
     ) kernelPatches;
 
-    withRust = ((configfile.moduleStructuredConfig.settings.RUST or { }).tristate or null) == "y";
+    settings = configfile.moduleStructuredConfig.normalizedSettings // legacySettings;
+    withRust = (settings.RUST.value or "n") == "y";
 
     configfile = stdenv.mkDerivation {
       pname = "linux-config";
@@ -152,13 +164,8 @@ lib.makeOverridable (
       };
 
       # Pass the settings through NIX_ATTRS_JSON_FILE without another derivation.
-      settings = configfile.structuredConfig;
-      extraConfig = lib.concatStringsSep "\n" (
-        [ (warnExtraConfig "buildLinux" extraConfig) ]
-        ++ map (
-          p: warnExtraConfig "kernel patch '${p.name or "<unnamed>"}'" (p.extraConfig or "")
-        ) kernelPatches
-      );
+      # Filter here so querying a single build flag does not force unrelated settings.
+      settings = lib.filterAttrs (_: item: item.value != null) settings;
 
       makeFlags =
         kernel.toolchainFlags

@@ -52,17 +52,21 @@ let
 
   # Keep the legacy text representation for callers of intermediateNixConfig.
   mkConfigLine =
-    key: item:
-    let
-      val = if item.freeform != null then item.freeform else item.tristate;
-    in
-    optionalString (val != null)
-      "${key}${optionalString item.optional "?"}${optionalString (val != "") " ${val}"}\n";
+    key:
+    { value, optional }:
+    optionalString (value != null)
+      "${key}${optionalString optional "?"}${optionalString (value != "") " ${value}"}\n";
 
 in
 {
 
   options = {
+
+    normalizedSettings = mkOption {
+      type = types.attrsOf types.raw;
+      internal = true;
+      readOnly = true;
+    };
 
     intermediateNixConfig = mkOption {
       readOnly = true;
@@ -94,6 +98,11 @@ in
   };
 
   config = {
-    intermediateNixConfig = concatStrings (mapAttrsToList mkConfigLine config.settings);
+    normalizedSettings = mapAttrs (_: item: {
+      value = defaultTo item.tristate item.freeform;
+      inherit (item) optional;
+    }) config.settings;
+
+    intermediateNixConfig = concatStrings (mapAttrsToList mkConfigLine config.normalizedSettings);
   };
 }

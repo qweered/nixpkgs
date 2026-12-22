@@ -13,27 +13,12 @@ from pathlib import Path
 
 
 def read_settings(path):
-    data = json.loads(path.read_text())
     settings = {}
-    for name, item in data["settings"].items():
-        value = item["freeform"] if item["freeform"] is not None else item["tristate"]
-        if value is not None:
-            settings[name] = (value, item["optional"])
-
-    # Legacy extraConfig and patches override structured settings in order.
-    for number, line in enumerate(data["extraConfig"].splitlines(), 1):
-        line = line.partition("#")[0].strip()
-        if not line:
-            continue
-        match = re.fullmatch(r"([A-Za-z0-9_]+)(\??)(?:\s+(.*))?", line)
-        if not match:
-            sys.exit(f"invalid extraConfig line {number}: {line}")
-        name, optional, value = match.groups()
-        settings[name] = (value or "", bool(optional))
-
-    for name, (value, _) in settings.items():
+    for name, item in json.loads(path.read_text())["settings"].items():
+        value = item["value"]
         if not re.fullmatch(r"[A-Za-z0-9_]+", name) or re.search(r"[\r\n\0]", value):
             sys.exit(f"invalid kernel setting: {name!r} = {value!r}")
+        settings[name] = (value, item["optional"])
     return settings
 
 

@@ -35,7 +35,75 @@ let
   acceptsConfig =
     args: (builtins.tryEval (lts_kernel.override args).configfile.structuredConfig).success;
 
+  parseExtraConfig = import ../os-specific/linux/kernel/parse-extra-config.nix {
+    inherit lib;
+  } "test";
+
   failures = lib.runTests {
+    testNormalizedSettings =
+      let
+        kernel = lts_kernel.override {
+          enableCommonConfig = false;
+          structuredExtraConfig = with lib.kernel; {
+            RUST = yes // freeform "n";
+            TEXT = option (freeform " # ");
+            EMPTY = freeform "";
+            UNSET = unset;
+          };
+        };
+      in
+      {
+        expr = {
+          inherit (kernel) withRust;
+          inherit (kernel.configfile) settings;
+        };
+        expected = {
+          withRust = false;
+          settings = {
+            RUST = {
+              value = "n";
+              optional = false;
+            };
+            TEXT = {
+              value = " # ";
+              optional = true;
+            };
+            EMPTY = {
+              value = "";
+              optional = false;
+            };
+          };
+        };
+      };
+
+    testFreeformRust = {
+      expr =
+        (lts_kernel.override {
+          structuredExtraConfig.RUST = lib.mkForce (lib.kernel.freeform "y");
+          structuredExtraConfig.UNRELATED.freeform = throw "withRust forced an unrelated setting";
+        }).withRust;
+      expected = true;
+    };
+
+    testLegacyOverrides = {
+      expr = parseExtraConfig "TEXT one\nTEXT? two words # comment\nEMPTY";
+      expected = {
+        TEXT = {
+          value = "two words";
+          optional = true;
+        };
+        EMPTY = {
+          value = "";
+          optional = false;
+        };
+      };
+    };
+
+    testInvalidLegacySetting = {
+      expr = (builtins.tryEval (parseExtraConfig "TEXT? ok\nBAD=value")).success;
+      expected = false;
+    };
+
     testRejectExtraStructuredConfig = {
       expr = acceptsConfig { extraStructuredConfig = { }; };
       expected = false;
