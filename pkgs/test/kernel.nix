@@ -40,6 +40,51 @@ let
   } "test";
 
   failures = lib.runTests {
+    testMonolithicKernel =
+      let
+        kernel = lts_kernel.override {
+          enableCommonConfig = false;
+          autoModules = false;
+          defconfig = "allnoconfig";
+          structuredExtraConfig.EXPERT = lib.kernel.yes;
+          structuredExtraConfig.MODULES = lib.kernel.no;
+          kernelPatches = [
+            {
+              patch = null;
+              structuredExtraConfig.FW_LOADER = lib.kernel.no;
+            }
+          ];
+        };
+      in
+      {
+        expr = {
+          modules = kernel.config.isEnabled "MODULES";
+          firmware = kernel.config.isEnabled "FW_LOADER";
+          build = lib.elem "modules" kernel.buildFlags;
+          install = lib.elem "modules_install" kernel.installTargets;
+          stableOutputs = kernel.outputs == lts_kernel.outputs;
+        };
+        expected = {
+          modules = false;
+          firmware = false;
+          build = false;
+          install = false;
+          stableOutputs = true;
+        };
+      };
+
+    testUnsetBuildSettings =
+      let
+        kernel = lts_kernel.override {
+          enableCommonConfig = false;
+          structuredExtraConfig.MODULES = lib.kernel.unset;
+        };
+      in
+      {
+        expr = kernel.config.isYes "MODULES" && kernel.config.isYes "FW_LOADER";
+        expected = true;
+      };
+
     testNormalizedSettings =
       let
         kernel = lts_kernel.override {

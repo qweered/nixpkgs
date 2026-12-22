@@ -247,9 +247,11 @@ lib.makeOverridable (
           ;
         pos = builtins.unsafeGetAttrPos "version" args;
 
+        # Keep the output names independent of version-dependent kernel patches.
+        keepModulesOutput = true;
         config = {
-          CONFIG_MODULES = "y";
-          CONFIG_FW_LOADER = "y";
+          CONFIG_MODULES = lib.defaultTo "y" (settings.MODULES.value or null);
+          CONFIG_FW_LOADER = lib.defaultTo "y" (settings.FW_LOADER.value or null);
           CONFIG_RUST = if withRust then "y" else "n";
         };
       }

@@ -82,6 +82,8 @@ lib.makeOverridable (
     config ? lib.optionalAttrs (builtins.isPath configfile || allowImportFromDerivation) (
       readConfig configfile
     ),
+    # Generated configs may depend on kernel.version, which requires knowing the output names.
+    keepModulesOutput ? false,
     # Custom seed used for CONFIG_GCC_PLUGIN_RANDSTRUCT if enabled. This is
     # automatically extended with extra per-version and per-config values.
     randstructSeed ? "",
@@ -234,7 +236,7 @@ lib.makeOverridable (
       "out"
       "dev"
     ]
-    ++ lib.optional isModular "modules";
+    ++ lib.optional (keepModulesOutput || isModular) "modules";
 
     # We remove a bunch of stuff that is symlinked from other places to save space,
     # which trips the broken symlink check. So, just skip it. We'll know if it explodes.
@@ -479,9 +481,9 @@ lib.makeOverridable (
 
       ln -s "$buildRoot/vmlinux" "$dev/"
 
-      if [[ -v modules ]]; then
-        unlink $modules/lib/modules/${modDirVersion}/build
-      fi
+      ${optionalString isModular ''
+        unlink "$modules/lib/modules/${modDirVersion}/build"
+      ''}
 
       # Prune the source tree for external modules and image rebuilds.
       # Mark entire subtrees to keep by making them read-only.
@@ -522,13 +524,20 @@ lib.makeOverridable (
         ! -path ./Makefile ${optionalString withRust "! -path ./rust/Makefile"} \
         -o -type d -empty ')' -delete
 
-      if [[ -v modules ]]; then
-        # Replace the individual kmodigest single‐module certificates (see
-        # `commonMakeFlags`) with a concatenated `modules.cer`.
-        cd -- "$modules/lib/modules/${modDirVersion}"
-        sed 's/$/\.cer/' modules.order | xargs -d'\n' cat > modules.cer
-        sed 's/$/\.cer/' modules.order | xargs -d'\n' rm
-      fi
+      ${
+        if isModular then
+          ''
+            # Replace the individual kmodigest single‐module certificates (see
+            # `commonMakeFlags`) with a concatenated `modules.cer`.
+            cd -- "$modules/lib/modules/${modDirVersion}"
+            sed 's/$/\.cer/' modules.order | xargs -d'\n' cat > modules.cer
+            sed 's/$/\.cer/' modules.order | xargs -d'\n' rm
+          ''
+        else
+          optionalString keepModulesOutput ''
+            mkdir -p "$modules"
+          ''
+      }
     '';
 
     stripDebugList = [
