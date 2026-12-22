@@ -713,8 +713,8 @@ let
       EXT2_FS_POSIX_ACL = yes;
       EXT2_FS_SECURITY = yes;
 
-      EXT3_FS_POSIX_ACL = option yes;
-      EXT3_FS_SECURITY = option yes;
+      EXT3_FS_POSIX_ACL = whenOlder "6.18" (option yes);
+      EXT3_FS_SECURITY = whenOlder "6.18" (option yes);
 
       EXT4_FS_POSIX_ACL = yes;
       EXT4_FS_SECURITY = yes;
@@ -1057,8 +1057,8 @@ let
       XEN_HAVE_PVMMU = option yes;
       XEN_MCE_LOG = option yes;
       XEN_PVH = option yes;
-      XEN_PVHVM = option yes;
-      XEN_SAVE_RESTORE = option yes;
+      XEN_PVHVM = whenOlder "7.3" (option yes);
+      XEN_SAVE_RESTORE = whenOlder "6.18" (option yes);
 
       # Disabled by default on POWER
       VIRTIO_MENU = yes;
@@ -1134,10 +1134,10 @@ let
       RUNTIME_TESTING_MENU = option no;
     }
     // {
-      CRC32_SELFTEST = option no;
-      CRYPTO_TEST = option no;
+      CRC32_SELFTEST = whenOlder "6.14" (option no);
+      CRYPTO_TEST = whenOlder "6.16" (option no);
       EFI_TEST = option no;
-      GLOB_SELFTEST = option no;
+      GLOB_SELFTEST = whenOlder "7.0" (option no);
       LOCK_TORTURE_TEST = option no;
       MTD_TESTS = option no;
       NOTIFIER_ERROR_INJECTION = option no;
